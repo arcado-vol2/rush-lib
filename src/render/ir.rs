@@ -416,7 +416,9 @@ impl Ctx<'_> {
                     InlineEl::Note(Err(i)) => {
                         self.warn(RenderWarningKind::UnresolvedNote(i));
                         run(RunText::Error, link.clone())
-                    }
+                    },
+                    InlineEl::TypographicQuotesL => run(RunText::Text("«".into()), link.clone()),
+                    InlineEl::TypographicQuotesR => run(RunText::Text("»".into()), link.clone()),
                 };
                 out.push(r);
             }

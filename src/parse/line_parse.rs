@@ -119,7 +119,7 @@ impl InlineContext {
 fn is_inline_marking(ch: char, ctx: InlineContext) -> bool {
     matches!(
         ch,
-        MARK | SHIELD | BOLD | ITALIC | STRIKE | UNDER | MONO | COLOR | LBRACE | RBRACE
+        MARK | SHIELD | BOLD | ITALIC | STRIKE | UNDER | MONO | COLOR | LBRACE | RBRACE | QUOTES
     ) || match ctx {
         InlineContext::TableCell => ch == TABLE_SEP,
         InlineContext::ImageName => ch == IMG_SEP,
@@ -325,7 +325,9 @@ pub(crate) enum InlinePreEl<'a> {
     InnerLink(Cow<'a, str>, RefKind),
     Note(u16),
     Space,
-    LongDash
+    LongDash,
+    TypographicQuotesL,
+    TypographicQuotesR
 }
 
 #[derive(Debug, PartialEq)]
@@ -492,9 +494,16 @@ impl<'a> PreparsedLines<'a> {
                         }
                     },
                     SHIELD => {
-                        if chars.next_if(|&(_, c)| is_inline_marking(c, ctx)).is_some() {
-                            Self::push_range_to_out(&mut out, line, byte_after_last_tag, i);
-                            byte_after_last_tag = i + SHIELD.len_utf8();
+                        if let Some((_, ch)) = chars.next_if(|&(_, c)| is_inline_marking(c, ctx)) {
+                            if ch == QUOTES {
+                                if let Some(&(_, n)) = chars.peek() && n == DASH {
+                                    Self::push_range_to_out(&mut out, line, byte_after_last_tag, i);
+                                    byte_after_last_tag = i + SHIELD.len_utf8();
+                                }
+                            } else {
+                                Self::push_range_to_out(&mut out, line, byte_after_last_tag, i);
+                                byte_after_last_tag = i + SHIELD.len_utf8();
+                            }
                         }
                     }
                     LBRACE => {
@@ -516,6 +525,16 @@ impl<'a> PreparsedLines<'a> {
                         Self::push_range_to_out(&mut out, line, byte_after_last_tag, i);
                         out.text.push(InlinePreEl::LongDash);
                         byte_after_last_tag = i + DASH.len_utf8() + DASH.len_utf8();
+                    },
+                    DASH if chars.next_if(|&(_, c)| c == QUOTES).is_some() => {
+                        Self::push_range_to_out(&mut out, line, byte_after_last_tag, i);
+                        out.text.push(InlinePreEl::TypographicQuotesL);
+                        byte_after_last_tag = i + DASH.len_utf8() + QUOTES.len_utf8();
+                    },
+                    QUOTES if chars.next_if(|&(_, c)| c == DASH).is_some() => {
+                        Self::push_range_to_out(&mut out, line, byte_after_last_tag, i);
+                        out.text.push(InlinePreEl::TypographicQuotesR);
+                        byte_after_last_tag = i + DASH.len_utf8() + QUOTES.len_utf8();
                     }
                     _ => {
                         if let Some(mark) = Self::char_to_mark(ch) {
@@ -709,7 +728,7 @@ pub(crate) fn generate_pre_spans<'a>(preparsed: PreparsedLines<'a>) -> Vec<PreSp
     
     use std::{borrow::Cow, vec};
 
-    use crate::parse::line_parse::*;
+    use crate::parse::line_parse::{InlinePreEl::{TypographicQuotesL, TypographicQuotesR}, *};
 
     fn clear_name_attribute<'a>(line: &'a str) -> Cow<'a, str> {
         clear_name_attribute_in(line, InlineContext::Text)
@@ -831,6 +850,18 @@ pub(crate) fn generate_pre_spans<'a>(preparsed: PreparsedLines<'a>) -> Vec<PreSp
             vec![r(Mark::Strike, 0, 3)]
         );
         check_pre(vec!["a_-_-b"], vec![s("a"), s("-"), s("-b"), Space], vec![]);
+    }
+
+    #[test]
+    fn check_line_preparsed_typographic_quotes() {
+        check_pre(vec!["-\"word\"-"], vec![TypographicQuotesL, s("word"), TypographicQuotesR, Space], vec![]);
+        check_pre(vec!["-\"a-b-c\"-"], vec![TypographicQuotesL, s("a-b-c"), TypographicQuotesR, Space], vec![]);
+        check_pre(vec!["-\"aa\"bb\"cc\"-"], vec![TypographicQuotesL, s("aa\"bb\"cc"), TypographicQuotesR, Space], vec![]);
+        check_pre(vec!["-\"\"-"], vec![TypographicQuotesL, TypographicQuotesR, Space], vec![]); 
+        check_pre(vec!["-\"aa-\"bb\"-cc\"-"], vec![TypographicQuotesL, s("aa"), TypographicQuotesL, s("bb"), TypographicQuotesR, s("cc"), TypographicQuotesR, Space], vec![]); 
+        check_pre(vec!["_-\"_\"-"], vec![s("-\""), s("\"-"), Space], vec![]); 
+        check_pre(vec!["_\""], vec![s("_\""), Space], vec![]);
+        check_pre(vec!["-\"_-\"-"], vec![TypographicQuotesL, s("-"), TypographicQuotesR, Space], vec![]); 
     }
 
     #[test]

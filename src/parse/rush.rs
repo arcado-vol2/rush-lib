@@ -24,7 +24,9 @@ pub(crate) enum InlineEl<'a> {
     /// `Err` - number of a missing note
     Note(Result<u16, u16>),
     Space,
-    LongDash
+    LongDash,
+    TypographicQuotesL,
+    TypographicQuotesR
 }
 pub(crate) struct Style<'a> {
     pub(crate) is_bold: bool,
@@ -89,7 +91,9 @@ impl<'a> Span<'a> {
                 }
             ),
             InlinePreEl::LongDash => InlineEl::LongDash,
-            InlinePreEl::Note(n) => InlineEl::Note(if inner_links.has_note(n) {Ok(n)} else {Err(n)})
+            InlinePreEl::Note(n) => InlineEl::Note(if inner_links.has_note(n) {Ok(n)} else {Err(n)}),
+            InlinePreEl::TypographicQuotesL => InlineEl::TypographicQuotesL,
+            InlinePreEl::TypographicQuotesR => InlineEl::TypographicQuotesR,
         }).collect();
         Self { text, style }
     }
