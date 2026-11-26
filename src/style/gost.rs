@@ -122,5 +122,6 @@ pub(super) fn style() -> Style {
             title_role: Role { break_before: false, ..title },
             entry: text,
         }),
+        code_highlight: None,
     }
 }

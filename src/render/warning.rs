@@ -34,6 +34,7 @@ pub enum RenderWarningKind {
     BlockTallerThanPage,
     Unsupported(Feature),
     UnsupportedTheme(Theme),
+    UnknownProgrammingLanguage(String)
 }
 
 #[derive(Debug, Clone, PartialEq)]

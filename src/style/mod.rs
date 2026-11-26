@@ -378,6 +378,46 @@ pub(crate) struct FormulaCap {
 pub(crate) const FORMULA_BAR: f32 = 3.0;
 
 #[derive(Debug, Clone, Copy)]
+pub(crate) struct CodeSyntaxHighlightEl {
+    pub(crate) color: Color,
+    pub(crate) font: Font
+}
+impl CodeSyntaxHighlightEl {
+    const fn new(color: Color) -> Self {
+        Self {
+            color,
+            font: Font { mono: true, bold: false, italic: false }
+        }
+    }
+    const fn full(color: Color, bold: bool, italic: bool) -> Self {
+        Self {
+            color,
+            font: Font {
+                mono: true,
+                bold: bold,
+                italic: italic
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CodeSyntaxHighlight {
+        pub(crate) text: CodeSyntaxHighlightEl,
+        pub(crate) comment: CodeSyntaxHighlightEl,
+        pub(crate) literal_string: CodeSyntaxHighlightEl,
+        pub(crate) literal_number: CodeSyntaxHighlightEl,
+        pub(crate) literal_language: CodeSyntaxHighlightEl,
+        pub(crate) key_word: CodeSyntaxHighlightEl,
+        pub(crate) varible: CodeSyntaxHighlightEl,
+        pub(crate) identifier: CodeSyntaxHighlightEl,
+        pub(crate) func: CodeSyntaxHighlightEl,
+        pub(crate) method: CodeSyntaxHighlightEl,
+        pub(crate) support: CodeSyntaxHighlightEl
+}
+
+
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Style {
     pub(crate) name: DocStyle,
     pub(crate) fonts: Fonts,
@@ -432,7 +472,10 @@ pub(crate) struct Style {
     pub(crate) table_lines: TableLines,
     pub(crate) notes: Notes,
     pub(crate) toc: Option<Toc>,
+    /// code syntax highlight
+    pub(crate) code_highlight: Option<CodeSyntaxHighlight>
 }
+
 
 impl Style {
     pub(crate) fn of(name: DocStyle) -> Style {

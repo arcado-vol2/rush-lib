@@ -7,6 +7,7 @@ use crate::style::{fill, Align, Font, Style};
 use latex2mathml::{latex_to_mathml, DisplayStyle};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use url::{ParseError, Url};
+use syntect::parsing::{SyntaxSet};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Anchor {
@@ -565,9 +566,22 @@ fn doc(k: usize, src: Source, ctx: &mut Ctx, toc: &mut Vec<TocEntry>) -> Doc {
                 Block::Formula { name, mathml, src, number, anchor: Anchor::Formula(index) }
             }
             Node::Code(c) => {
+                
                 let (caption, index) = ctx.caption(CaptionKind::Code, c.named);
                 let lines = c.content.iter().map(|l| l.to_string()).collect();
-                Block::Code { caption, lang: c.lang.map(str::to_string), lines, anchor: Anchor::Code(index) }
+                
+                let lang = if let Some(name )=  c.lang.map(str::to_string) {
+                    let ps = SyntaxSet::load_defaults_nonewlines();
+                    if let Some(_) = ps.find_syntax_by_token(name.as_str()) {
+                        Some(name)
+                    } else {
+                        ctx.warn(RenderWarningKind::UnknownProgrammingLanguage(name));
+                        None
+                    }
+                } else {
+                    None
+                };
+                Block::Code { caption, lang, lines, anchor: Anchor::Code(index)}
             }
             Node::Table(t) => {
                 let cols = t.aligments.len();

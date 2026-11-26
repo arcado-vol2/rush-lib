@@ -6,10 +6,12 @@ use crate::render::ir::{self, Block, Caption, Cell, Link, ParaKind, Run, RunText
 use crate::render::warning::Feature;
 use crate::render::{css_fonts, escape, Semantic};
 use crate::resources::{FileId, Id, Resources};
-use crate::style::{Align, DirCase, Role, Style, FORMULA_BAR};
+use crate::style::{Align, CodeSyntaxHighlight, CodeSyntaxHighlightEl, DirCase, FORMULA_BAR, Role, Style};
 use crate::OutFile;
 use std::fmt::{self, Write};
 use std::path::Path;
+use syntect::html::{ClassStyle, ClassedHTMLGenerator};
+use syntect::parsing::{SyntaxReference, SyntaxSet};
 
 const BASE_CSS: &str = include_str!("../../templates/html/base.css");
 pub(crate) const CSS_NAME: &str = "style.css";
@@ -156,6 +158,9 @@ fn css(style: &Style) -> String {
     let ext = &style.ext_link;
     let _ = writeln!(out, "main a.ext {{ text-decoration: {}; }}", if ext.under { "underline" } else { "none" });
     code_css(&mut out, style);
+    if let Some(highlighting) = style.code_highlight {
+        code_highlight_css(&mut out, &highlighting, &"main .code > .body".to_string());
+    }
     formula_css(&mut out, style);
     table_css(&mut out, style);
     if !style.notes.rule {
@@ -168,10 +173,17 @@ fn css(style: &Style) -> String {
         out.push_str("@media screen {\n");
         out.push_str(":root[data-theme=\"dark\"] { color-scheme: dark; }\n");
         palette_css(&mut out, &dark, ":root[data-theme=\"dark\"]");
+        if let Some(highlighting) = dark.code_highlight {
+            code_highlight_css(&mut out, &highlighting, &":root[data-theme=\"dark\"] main .code > .body".to_string());
+        }
         out.push_str("}\n@media screen and (prefers-color-scheme: dark) {\n");
         out.push_str(":root:not([data-theme=\"light\"]) { color-scheme: dark; }\n");
         palette_css(&mut out, &dark, ":root:not([data-theme=\"light\"])");
+        if let Some(highlighting) = dark.code_highlight {
+            code_highlight_css(&mut out, &highlighting, &":root:not([data-theme=\"light\"]) main .code > .body".to_string());
+        }
         out.push_str("}\n");
+
     }
     out
 }
@@ -234,6 +246,29 @@ fn code_css(out: &mut String, style: &Style) {
         out.push_str("main .code > .cap > .name { flex: 1 1 auto; min-width: 0; }\n");
     }
 }
+
+fn code_highlight_css(out: &mut String, highlighting: &CodeSyntaxHighlight, prefix: &String) {
+    fn code_highlight_body(inp: CodeSyntaxHighlightEl) -> String {
+        format!("{{color: {}; font-style: {}; font-weight: {};}}", 
+            inp.color.to_hex_tag(),
+            if inp.font.italic {"italic"} else {"normal"}, 
+            if inp.font.bold {"bold"} else {"normal"}
+        )
+    }
+
+    let _ = writeln!(out, "{} {}", prefix, code_highlight_body(highlighting.text));
+    let _ = writeln!(out, "{} .comment {}", prefix, code_highlight_body(highlighting.comment));
+    let _ = writeln!(out, "{} .string, .constant.character, .constant.other, .variable.other.constant {}", prefix, code_highlight_body(highlighting.literal_string));
+    let _ = writeln!(out, "{} .constant.numeric, .support.constant {}", prefix, code_highlight_body(highlighting.literal_number));
+    let _ = writeln!(out, "{} .constant.language {}", prefix, code_highlight_body(highlighting.literal_language));
+    let _ = writeln!(out, "{} .keyword, .bitwise-operator, .storage, .storage.type, .regexp-operator {}", prefix, code_highlight_body(highlighting.key_word));
+    let _ = writeln!(out, "{} .variable, .variable.parameter, .support.other.variable {}", prefix, code_highlight_body(highlighting.varible));
+    let _ = writeln!(out, "{} .entity.name.class, .entity.name.struct, .entity.name.enum, .entity.name.type, .entity.name.trait, .entity.other.inherited-class {}", prefix, code_highlight_body(highlighting.identifier));
+    let _ = writeln!(out, "{} .entity.name.function, .entity.other.attribute-name {}", prefix, code_highlight_body(highlighting.func));
+    let _ = writeln!(out, "{} .support.function, .entity.name.tag {}", prefix, code_highlight_body(highlighting.method));
+    let _ = writeln!(out, "{} .support.type, .support.class, .storage.type.primitive {}", prefix, code_highlight_body(highlighting.support));
+}
+
 
 fn formula_css(out: &mut String, style: &Style) {
     let Some(head) = &style.formula_cap.head else { return };
@@ -359,7 +394,7 @@ impl Writer<'_> {
         Ok(())
     }
 
-    fn code_body(&self, out: &mut String, style: &Style, lines: &[String]) -> fmt::Result {
+    fn no_highlight_code_body(&self, out: &mut String, style: &Style, lines: &[String]) -> fmt::Result {
         out.write_str("\n\t\t<div class=\"body\">")?;
         if style.code_numbers {
             out.write_str("\n\t\t\t<pre class=\"nums\" aria-hidden=\"true\">")?;
@@ -375,6 +410,27 @@ impl Writer<'_> {
         }
         out.write_str("</code></pre>\n\t\t</div>")
     }
+
+    fn highlight_code_body(&self, out: &mut String, style: &Style, lines: &[String], syntax: &SyntaxReference, syntax_set: &SyntaxSet) -> fmt::Result {
+        out.write_str("\n\t\t<div class=\"body\">")?;
+        if style.code_numbers {
+            out.write_str("\n\t\t\t<pre class=\"nums\" aria-hidden=\"true\">")?;
+            for n in 1..=lines.len() {
+                writeln!(out, "{n}")?;
+            }
+            out.write_str("</pre>")?;
+        }
+        out.write_str("\n\t\t\t<pre class=\"src\"><code>")?;
+        let mut html_generator = ClassedHTMLGenerator::new_with_class_style(syntax, syntax_set,ClassStyle::Spaced);
+        for line in lines {
+            let line_with_newline = format!("{}\n", line.trim_end_matches('\n'));
+            html_generator.parse_html_for_line_which_includes_newline(line_with_newline.as_str()).map_err(|_| std::fmt::Error)?;
+        }
+        let classed_html = html_generator.finalize();
+        out.write_str(&classed_html.as_str())?;
+        out.write_str("</code></pre>\n\t\t</div>")
+    }
+
 
     fn cells(&self, out: &mut String, rows: &[Vec<Cell>], aligns: &[Align], tag: &str) -> fmt::Result {
         for row in rows {
@@ -489,8 +545,8 @@ impl Writer<'_> {
                 }
                 out.write_str("\n\t</div>")
             }
-            // TODO: add support with syntect
-            Block::Code { caption, lines, anchor, lang: _lang } => {
+            
+            Block::Code { caption, lines, anchor, lang } => {
                 write!(out, "\t<div class=\"code\" id=\"{}\">", anchor.id())?;
                 let named = !(caption.label.is_empty() && caption.name.is_none());
                 let after = style.captions.of(caption.kind).caption_after;
@@ -512,7 +568,14 @@ impl Writer<'_> {
                         self.caption(out, caption)?;
                     }
                 }
-                self.code_body(out, style, lines)?;
+
+                if let Some(lang_name) = lang {
+                    let ss = SyntaxSet::load_defaults_newlines();
+                    let sr = ss.find_syntax_by_token(lang_name).unwrap();
+                    self.highlight_code_body(out, style, lines, sr, &ss)?;
+                } else {
+                    self.no_highlight_code_body(out, style, lines)?;
+                }
                 if after {
                     self.caption(out, caption)?;
                 }

@@ -44,6 +44,17 @@ struct Palette {
     head_bg: Color,
     comment: Color,
     comment_bar: Color,
+    code_text: Color,
+    code_comment: Color,
+    code_literal_string: Color,
+    code_literal_number: Color,
+    code_literal_language: Color,
+    code_key_word: Color,
+    code_varible: Color,
+    code_identifier: Color,
+    code_func: Color,
+    code_method: Color,
+    code_support: Color
 }
 
 const LIGHT: Palette = Palette {
@@ -74,6 +85,18 @@ const LIGHT: Palette = Palette {
     head_bg: Color { r: 0xf6, g: 0xf7, b: 0xf8 },
     comment: Color { r: 0x55, g: 0x55, b: 0x55 },
     comment_bar: Color { r: 0x41, g: 0x83, b: 0xc4 },
+
+    code_text: Color { r: 0x24, g: 0x29, b: 0x2e },
+    code_comment: Color { r: 0x61, g: 0x6a, b: 0x73 },
+    code_literal_string: Color { r: 0x0a, g: 0x5c, b: 0xa8 },
+    code_literal_number: Color { r: 0x7d, g: 0x62, b: 0x00 },
+    code_literal_language:Color { r: 0x40, g: 0x4e, b: 0xb5 },
+    code_key_word: Color { r: 0xcf, g: 0x22, b: 0x2e },
+    code_varible: Color { r: 0x4a, g: 0x55, b: 0x68 },
+    code_identifier: Color { r: 0xb2, g: 0x55, b: 0x0f },
+    code_func: Color { r: 0x8b, g: 0x3d, b: 0xd4 },
+    code_method: Color {r: 0x32, g: 0x35, b: 0x5d},
+    code_support: Color {r: 0x23, g: 0x6d, b: 0x43}
 };
 
 const DARK: Palette = Palette {
@@ -104,6 +127,18 @@ const DARK: Palette = Palette {
     head_bg: Color { r: 0x1f, g: 0x22, b: 0x25 },
     comment: Color { r: 0x9a, g: 0xa3, b: 0xab },
     comment_bar: Color { r: 0x2b, g: 0x79, b: 0xa2 },
+
+    code_text: Color { r: 0xc5, g: 0xcb, b: 0xd1 },
+    code_comment: Color { r: 0x9a, g: 0xa3, b: 0xab },
+    code_literal_string: Color {r: 0x75, g: 0xbd, b: 0xff},
+    code_literal_number: Color {r: 0xf0, g: 0xfc, b: 0x8b},
+    code_literal_language: Color {r: 0x7c, g: 0x8f, b: 0xe8},
+    code_key_word: Color {r: 0xef, g: 0x53, b: 0x50},
+    code_varible: Color {r: 0xb0, g: 0xc0, b: 0xcf},
+    code_identifier: Color {r: 0xec, g: 0x7a, b: 0x36},
+    code_func: Color {r: 0xc6, g: 0x78, b: 0xf0},
+    code_method: Color {r: 0x80, g: 0x86, b: 0xd6},
+    code_support: Color {r: 0x70, g: 0xf2, b: 0xa9}
 };
 
 pub(super) fn style() -> Style {
@@ -204,5 +239,18 @@ fn styled(p: &Palette) -> Style {
             title_role: Role { break_before: false, space_after: SIZE, ..h1 },
             entry: text,
         }),
+        code_highlight: Some( CodeSyntaxHighlight { 
+            text: CodeSyntaxHighlightEl::new(p.code_text), 
+            comment: CodeSyntaxHighlightEl::full(p.code_comment, false, true), 
+            literal_string: CodeSyntaxHighlightEl::new(p.code_literal_string), 
+            literal_number: CodeSyntaxHighlightEl::new(p.code_literal_number), 
+            literal_language: CodeSyntaxHighlightEl::new(p.code_literal_language), 
+            key_word: CodeSyntaxHighlightEl::full(p.code_key_word, true, false), 
+            varible: CodeSyntaxHighlightEl::new(p.code_varible), 
+            identifier: CodeSyntaxHighlightEl::new(p.code_identifier), 
+            func: CodeSyntaxHighlightEl::new(p.code_func), 
+            method: CodeSyntaxHighlightEl::new(p.code_method),
+            support: CodeSyntaxHighlightEl::new(p.code_support)
+        })
     }
 }
