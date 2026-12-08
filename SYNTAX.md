@@ -73,7 +73,7 @@ A space between the tag (`\$`, `\//`, `\№`) and the name, including `0`, is re
 
 ```
 \$ 0
-<LATEX FORMULA>
+<MATHJAX FORMULA>
 \$
 
 \// 0
@@ -201,14 +201,15 @@ A block element inside a paragraph splits it into `paragraph`, `block element`, 
 
 ```
 \$ <FORMULA NAME>
-<LATEX FORMULA>
+<MATHJAX FORMULA>
 \$
 ```
 
-- The content is not parsed and is passed on as LaTeX.
-- **Trade-off.** The formula is the only element that requires the Latin layout. LaTeX is a temporary solution.
+Covered by [mathjax-lib](https://github.com/arcado-vol2/mathjax-lib). At this moment supported pack `base` and `ams`. 
+
+- The content is not parsed and is passed on as MathJax.
+- **Trade-off.** The formula is the only element that requires the Latin layout.
 - `\$` followed by a space and text opens a formula; a lone `\$` closes it.
-- **Trade-off.** A formula line cannot start with `\$` (a dollar sign in LaTeX): `\$ 100` opens a new formula, and a lone `\$` closes the current one.
 
 ### Code
 

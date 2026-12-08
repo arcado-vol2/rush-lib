@@ -306,7 +306,7 @@ impl Writer<'_> {
         if ir::plain(&runs).is_empty() {
             return body(out);
         }
-        if self.ctx.style.captions.of(caption.kind).caption_after {
+        if self.ctx.style.captions().of(caption.kind).caption_after {
             body(out)?;
             out.push_str("\n\n");
             self.runs(out, &runs, Some(""));

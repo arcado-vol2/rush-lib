@@ -1,4 +1,6 @@
-use crate::config::DocStyle;
+use std::collections::HashMap;
+
+use crate::config::{DocStyle, Language};
 use crate::render::Feature;
 use crate::render::ir::CaptionKind;
 use crate::color::Color;
@@ -212,6 +214,9 @@ pub(crate) struct Captions {
     pub(crate) code: Caption,
     pub(crate) table_cont: &'static str,
     pub(crate) formula: &'static str,
+    pub(crate) toc_title: &'static str,
+    pub(crate) nav_title: Option<&'static str>,
+    pub(crate) comment_prefix: Option<&'static str>,
 }
 
 impl Captions {
@@ -256,8 +261,6 @@ pub(crate) struct Markers {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Toc {
-    pub(crate) title: &'static str,
-
     pub(crate) max_level: u8,
     pub(crate) title_role: Role,
     pub(crate) entry: Role,
@@ -294,12 +297,10 @@ pub(crate) struct Chrome {
     pub(crate) nav_color: Color,
     pub(crate) nav_current_bg: Option<Color>,
     pub(crate) nav_current_color: Color,
-    pub(crate) nav_current_bar: Color,
     pub(crate) nav_current_bold: bool,
     pub(crate) nav_dir: Color,
     pub(crate) dir_case: DirCase,
     pub(crate) accent: Color,
-    pub(crate) nav_title: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -417,7 +418,7 @@ pub(crate) struct CodeSyntaxHighlight {
 }
 
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Style {
     pub(crate) name: DocStyle,
     pub(crate) fonts: Fonts,
@@ -439,7 +440,6 @@ pub(crate) struct Style {
 
     pub(crate) body: Role,
     pub(crate) comment: Role,
-    pub(crate) comment_prefix: Option<&'static str>,
     pub(crate) comment_bar: Option<Color>,
     pub(crate) doc_title: Role,
     pub(crate) headers: [Role; 5],
@@ -450,7 +450,9 @@ pub(crate) struct Style {
     /// wrapped item lines align with the text after the marker, not with `rest`
     pub(crate) list_hang: bool,
     pub(crate) markers: Markers,
-    pub(crate) captions: Captions,
+    pub(crate) supported_languages: Vec<Language>,
+    pub(crate) language: Language,
+    pub(crate) captions: HashMap<Language, Captions>,
 
     pub(crate) figure: Role,
     pub(crate) images: Images,
@@ -490,13 +492,32 @@ impl Style {
         &self.headers[level.clamp(1, 5) as usize - 1]
     }
 
+    pub(crate) fn set_language(&mut self, lang: Language) -> Option<Language> {
+        if self.supported_languages.contains(&lang) {
+            self.language = lang;
+            None
+        } else {
+            self.language = Language::default();
+            Some(self.language)
+        }
+    }
+
+    pub(crate) fn captions(&self) -> &Captions {
+        &self.captions[&self.language]
+    }
+
+    #[cfg(test)]
+    pub(crate) fn captions_mut(&mut self) -> &mut Captions {
+        self.captions.get_mut(&self.language).unwrap()
+    }
+
     pub(crate) fn supports(&self, _feature: Feature) -> bool {
         true
     }
 
     /// Text pieces, each with the face the style adds to it
     pub(crate) fn text_parts<'s>(&self, s: &'s str) -> Vec<(&'s str, Font)> {
-        match self.non_russian {
+        match self.non_russian.filter(|_| self.language == Language::Russian) {
             Some(font) => split_foreign(s).into_iter().map(|(part, foreign)| (part, if foreign { font } else { Font::default() })).collect(),
             None => vec![(s, Font::default())],
         }
@@ -521,6 +542,25 @@ mod tests {
         assert_eq!(f.file(Font { bold: true, ..Font::MONO }).0, "LiberationMono-Bold.ttf");
         assert_eq!(f.file(Font::ITALIC).0, "LiberationSerif-Italic.ttf");
         assert_eq!(f.all().count(), 8);
+    }
+
+    #[test]
+    fn every_style_has_captions_for_its_languages() {
+        for name in [DocStyle::Gost7_32, DocStyle::Modern, DocStyle::Blog] {
+            let mut style = Style::of(name);
+            for lang in [Language::Russian, Language::English] {
+                assert_eq!(style.set_language(lang), None, "{name:?} {lang:?}");
+                assert!(style.captions.contains_key(&lang), "{name:?} {lang:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn unsupported_language_falls_back_to_default() {
+        let mut style = Style { supported_languages: vec![Language::English], ..Style::of(DocStyle::Gost7_32) };
+        assert_eq!(style.set_language(Language::Russian), Some(Language::English));
+        assert_eq!(style.language, Language::English);
+        assert_eq!(style.captions().table.anonymous, "Table\u{a0}{n}");
     }
 
     fn foreign(s: &str) -> Vec<&str> {
@@ -561,9 +601,12 @@ mod tests {
 
     #[test]
     fn style_decides_on_foreign_font() {
-        let gost = Style::of(DocStyle::Gost7_32);
+        let mut gost = Style::of(DocStyle::Gost7_32);
+        gost.set_language(Language::Russian);
         let mono_italic = Font { italic: true, ..Font::MONO };
         assert_eq!(gost.text_parts("а b"), vec![("а ", Font::default()), ("b", mono_italic)]);
+        gost.set_language(Language::English);
+        assert_eq!(gost.text_parts("а b"), vec![("а b", Font::default())]);
         assert_eq!(Style::of(DocStyle::Modern).text_parts("а b"), vec![("а b", Font::default())]);
     }
 }

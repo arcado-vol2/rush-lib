@@ -137,15 +137,6 @@ fn spaced(role: &Role, kind: Kind) -> Block {
     }
 }
 
-fn approx_formula_height(src: &str, size: f32, lh: f32) -> f32 {
-    let count = |pats: &[&str]| pats.iter().map(|p| src.matches(p).count()).sum::<usize>();
-    let rows = 1 + count(&["\\\\"]);
-    let fracs = count(&["\\frac", "\\dfrac", "\\tfrac", "\\binom", "\\over"]).min(3);
-    let big = count(&["\\sum", "\\prod", "\\int", "\\oint", "\\lim", "\\bigcup", "\\bigcap"]) > 0;
-    let h = rows as f32 * size * 1.6 + fracs as f32 * size + if big { size * 0.8 } else { 0.0 };
-    h.max(lh)
-}
-
 struct LCell<'m> {
     col: usize,
     w: usize,
@@ -337,7 +328,7 @@ impl Flow {
 
 
     fn caption(&self, caption: &Caption, w: f32, ctx: &Ctx, file: &str, warn: &mut Warn) -> (Vec<Item>, f32, Vec<u16>) {
-        let role = &ctx.style.captions.of(caption.kind).role;
+        let role = &ctx.style.captions().of(caption.kind).role;
         let mut il = ctx.inline(role);
         ctx.runs(&mut il, &caption.runs(), file, warn);
         caption_box(il.lines(Layout::of(role, w)), role, w)
@@ -380,8 +371,8 @@ impl Flow {
                     self.text_block(role, lines, file);
                 }
                 ir::Block::Figure { caption, image, scale, anchor } => self.figure(caption, *image, *scale, anchor, ctx, file, warn),
-                ir::Block::Formula { name, mathml, src, number, anchor } => {
-                    self.formula(name.as_deref(), mathml.as_deref(), src, number, anchor, ctx, file, warn)
+                ir::Block::Formula { name, mathml, number, anchor, .. } => {
+                    self.formula(name.as_deref(), mathml.as_ref(), number, anchor, ctx, file, warn)
                 }
                 ir::Block::Code { caption, lines, anchor, lang: _lang } => self.code(caption, lines, anchor, ctx, file, warn),
                 ir::Block::Table { caption, cont, aligns, widths, head, body, anchor } => {
@@ -447,7 +438,7 @@ impl Flow {
             }
             None => {
                 let h = st.images.broken_h;
-                let role = &st.captions.image.role;
+                let role = &st.captions().image.role;
                 let mut il = ctx.inline(role);
                 il.runs(&[Run::plain(RunText::Error)], &mut |_| None);
                 for line in il.lines(Layout::of(role, fw)) {
@@ -457,7 +448,7 @@ impl Flow {
             }
         };
         let gap = st.images.gap;
-        let (img_y, cap_y) = if st.captions.image.caption_after { (0.0, img_h + gap) } else { (cap_h + gap, 0.0) };
+        let (img_y, cap_y) = if st.captions().image.caption_after { (0.0, img_h + gap) } else { (cap_h + gap, 0.0) };
         for item in &mut items {
             item.shift(0.0, img_y);
         }
@@ -473,7 +464,7 @@ impl Flow {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn formula(&mut self, name: Option<&[Run]>, mathml: Option<&str>, src: &str, number: &str, anchor: &Anchor, ctx: &Ctx, file: &str, warn: &mut Warn) {
+    fn formula(&mut self, name: Option<&[Run]>, mathml: Option<&mathjax_lib::Rendered<String>>, number: &str, anchor: &Anchor, ctx: &Ctx, file: &str, warn: &mut Warn) {
         let st = ctx.style;
         let cap = &st.formula_cap;
         let w = ctx.width(&st.formula);
@@ -515,22 +506,42 @@ impl Flow {
                 (items, if h > 0.0 { h + cap.role.space_after } else { 0.0 }, notes)
             }
         };
-        let h = approx_formula_height(src, st.body.size, st.body.lh);
-        match mathml {
-            Some(m) => items.push(Item::Math { x: 0.0, y: name_h, w, h, size: st.body.size, mathml: m.to_string() }),
+        let size = st.body.size;
+        let mut num = cap.head.is_none().then(|| {
+            let mut num = index_line(&st.body);
+            num.x = w - num.natural;
+            num
+        });
+        let h = match mathml {
+            Some(m) => {
+                let mw = m.width * size;
+                if mw > w {
+                    warn.content(file, RenderWarningKind::TooLongFormula { max: w, received: mw });
+                }
+                let (asc, desc) = (m.height * size, m.depth * size);
+                let num_base = num.as_ref().map_or(0.0, |n| ctx.metrics.baseline(st.body.font, n.size, n.lh));
+                let base = asc.max(num_base);
+                items.push(Item::Math { x: 0.0, y: name_h + base - asc, w, h: asc + desc, size, mathml: m.data.clone() });
+                let mut h = base + desc;
+                if let Some(num) = num.take() {
+                    h = h.max(base - num_base + num.lh);
+                    items.push(Item::Line { y: name_h + base - num_base, line: num });
+                }
+                h
+            }
             None => {
+                let h = st.body.lh;
                 let mut il = ctx.inline(&st.body);
                 il.runs(&[Run::plain(RunText::Error)], &mut |_| None);
                 for line in il.lines(Layout { width: w, first: 0.0, rest: 0.0, align: Align::Center }) {
                     items.push(Item::Line { y: name_h + (h - line.lh) / 2.0, line });
                 }
+                if let Some(num) = num.take() {
+                    items.push(Item::Line { y: name_h + (h - num.lh) / 2.0, line: num });
+                }
+                h
             }
-        }
-        if cap.head.is_none() {
-            let mut num = index_line(&st.body);
-            num.x = w - num.natural;
-            items.push(Item::Line { y: name_h + (h - num.lh) / 2.0, line: num });
-        }
+        };
         if let Some(color) = cap.bar {
             items.push(Item::Fill { x: -x, y: -y, w: FORMULA_BAR, h: name_h + h + 2.0 * y, color });
         }
@@ -587,7 +598,7 @@ impl Flow {
             let (items, height, _) = stack(vec![line_box(text_x, String::new())]);
             out.push(Piece { items, height, notes: Vec::new() });
         }
-        let caption_after = st.captions.code.caption_after;
+        let caption_after = st.captions().code.caption_after;
         let at = if caption_after { out.len() - 1 } else { 0 };
         out[at].notes = cap_notes;
         self.push(Block {
@@ -603,7 +614,7 @@ impl Flow {
         let cols = aligns.len();
         let tw = ctx.width(&st.table);
         let (cap, cap_h, cap_notes) = self.caption(caption, tw, ctx, file, warn);
-        let caption_after = st.captions.table.caption_after;
+        let caption_after = st.captions().table.caption_after;
         let mut head_notes = if caption_after { Vec::new() } else { cap_notes.clone() };
         let frame = &st.cell_frame;
         let extra_w = 2.0 * frame.pad_x + frame.border;
@@ -664,7 +675,7 @@ impl Flow {
             groups.last_mut().unwrap().notes.extend(cap_notes);
         }
 
-        let cont_role = &st.captions.table.role;
+        let cont_role = &st.captions().table.role;
         let mut il = ctx.inline(cont_role);
         il.text(cont);
         let (cont_items, cont_h, _) = caption_box(il.lines(Layout::of(cont_role, tw)), cont_role, tw);
@@ -709,6 +720,7 @@ mod tests {
         let (proj, project, mut out) = project_of(src);
         let res = &proj.resources;
         let mut style = Style::of(crate::config::DocStyle::Gost7_32);
+        style.set_language(crate::config::Language::Russian);
         tune(&mut style);
         let ctx = Ctx::new(&style, style.page.unwrap(), res, &project);
         let mut warn = Warn { out: &mut out, backend: DocOut::Html };
@@ -806,7 +818,7 @@ mod tests {
         }).unwrap();
         let src = "\\// Л\nx\n\\//";
         let (before, _) = flow_of(src);
-        let (after, _) = flow_styled(src, |s| s.captions.code.caption_after = true);
+        let (after, _) = flow_styled(src, |s| s.captions_mut().code.caption_after = true);
         let (b, a) = (&before.blocks[1], &after.blocks[1]);
         assert!(b.tail() == 0.0 && a.tail() > 0.0);
         assert_eq!(a.head(true) + a.tail(), b.head(true));
@@ -821,7 +833,7 @@ mod tests {
 
         let src = "\\(нет.png, Р)";
         let (after, _) = flow_of(src);
-        let (before, _) = flow_styled(src, |s| s.captions.image.caption_after = false);
+        let (before, _) = flow_styled(src, |s| s.captions_mut().image.caption_after = false);
         let caption_top = |f: &Flow| f.blocks[1].pieces[0].items.iter().find_map(|i| match i {
             Item::Line { y, line } if line.runs.iter().any(|r| r.text.contains("Рисунок")) => Some(*y),
             _ => None,
@@ -905,8 +917,8 @@ mod tests {
         let src = "\\// Л\nx\n\\//";
         let (plain, _) = flow_of(src);
         let (spaced, _) = flow_styled(src, |s| {
-            s.captions.code.role.space_before = 3.0;
-            s.captions.code.role.space_after = 10.0;
+            s.captions_mut().code.role.space_before = 3.0;
+            s.captions_mut().code.role.space_after = 10.0;
         });
         let cap = |f: &Flow| match &f.blocks[1].kind {
             Kind::Code { caption, caption_h, .. } => (*caption_h, caption.iter().find_map(|i| match i {

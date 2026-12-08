@@ -19,6 +19,9 @@ pub use warning::{Feature, Origin, RenderWarning, RenderWarningKind};
 
 pub(crate) const FONTS_DIR: &str = "fonts";
 
+/// Font file of `mathjax_lib::STIX_TWO_MATH`, the font formulas are measured with (see `ir::Math`).
+const MATH_FONT: (&str, &[u8]) = ("STIXTwoMath-Regular.woff2", include_bytes!("../templates/fonts/STIXTwoMath-Regular.woff2"));
+
 pub(crate) trait Semantic {
     fn out(&self) -> DocOut;
     fn supports(&self, feature: Feature) -> bool;
@@ -90,11 +93,16 @@ pub(crate) fn css_fonts(style: &Style, dir: &str) -> String {
             if font.bold { "bold" } else { "normal" },
             if font.italic { "italic" } else { "normal" });
     }
+    let _ = writeln!(out, "{}", mathjax_lib::font_face_css(&mathjax_lib::STIX_TWO_MATH, &format!("{dir}/{}", MATH_FONT.0)));
     out
 }
 
 fn font_files(style: &Style) -> Vec<OutFile> {
     style.fonts.all().map(|(_, _, (name, data))| OutFile { path: format!("{FONTS_DIR}/{name}"), data: data.to_vec() }).collect()
+}
+
+fn math_font_file() -> OutFile {
+    OutFile { path: format!("{FONTS_DIR}/{}", MATH_FONT.0), data: MATH_FONT.1.to_vec() }
 }
 
 fn check(used: &BTreeSet<Feature>, file: &str, style: &Style, backend: &Backend, warn: &mut Vec<RenderWarning>) {
@@ -161,17 +169,24 @@ pub(crate) fn build(config: &Config, project: &Project, content: &Content) -> Re
     let backend = Backend::of(config);
     let res = &project.resources;
     let mut warn = Vec::new();
+    if let Some(fallback) = style.set_language(config.languge) {
+        warn.push(RenderWarning { origin: Origin::Style(style.name), file: None, kind: RenderWarningKind::UnsupportedLanguage { requested: config.languge, fallback } });
+    }
     let theme = theme(config, &style, &backend, &mut warn);
     let scripts = !config.no_js;
     let mut files = Vec::new();
     if config.out == DocOut::Html {
         files = font_files(&style);
     }
+    let math = ir::Math::new();
+    // The math font is shipped only when some document has a formula; its `@font-face` rule alone loads nothing.
+    let mut has_formula = false;
     match &backend {
         Backend::Semantic(b) if config.single => {
             files.extend(b.assets(&style));
             let ctx = semantic::PageCtx { res, content, style: &style, theme, scripts };
-            let ir = ir::build(content_sources(content, res), &style, res, &mut warn);
+            let ir = ir::build(content_sources(content, res), &style, res, &math, &mut warn);
+            has_formula = ir.docs.iter().any(|d| d.used.contains(&Feature::Formula));
             check_all(&ir, res, &style, &backend, &mut warn);
             files.push(OutFile { path: format!("index.{}", b.ext()), data: b.joined(&ir, &ctx)?.into_bytes() });
         }
@@ -182,7 +197,8 @@ pub(crate) fn build(config: &Config, project: &Project, content: &Content) -> Re
                 let stem = local.file_stem().unwrap_or_default().to_string_lossy();
                 let title = content.title_for(id).unwrap_or(&stem);
                 let src = ir::Source { file: id, title, rush: Rush::new(text, res) };
-                let doc = ir::build(vec![src], &style, res, &mut warn).docs.remove(0);
+                let doc = ir::build(vec![src], &style, res, &math, &mut warn).docs.remove(0);
+                has_formula |= doc.used.contains(&Feature::Formula);
                 check(&doc.used, &local.to_string_lossy(), &style, &backend, &mut warn);
                 let page = b.page(&doc, &ctx)?;
                 files.push(OutFile { path: out_path(local.with_extension(b.ext()).as_path()), data: page.into_bytes() });
@@ -190,15 +206,19 @@ pub(crate) fn build(config: &Config, project: &Project, content: &Content) -> Re
         }
         Backend::Fixed(b) => {
             if let (Theme::Dark, Some(dark)) = (theme, style.dark) {
-                style = Style { non_russian: style.non_russian, ..dark() };
+                style = Style { non_russian: style.non_russian, language: style.language, ..dark() };
             }
             let geometry = geometry(&style, &mut warn);
-            let ir = ir::build(content_sources(content, res), &style, res, &mut warn);
+            let ir = ir::build(content_sources(content, res), &style, res, &math, &mut warn);
+            has_formula = ir.docs.iter().any(|d| d.used.contains(&Feature::Formula));
             check_all(&ir, res, &style, &backend, &mut warn);
             let mut w = fixed::flow::Warn { out: &mut warn, backend: b.out() };
             let layout = fixed::layout(&ir, &style, geometry, res, &mut w);
             files.extend(b.paint(&layout, &style));
         }
+    }
+    if config.out == DocOut::Html && has_formula {
+        files.push(math_font_file());
     }
     Ok((files, warn))
 }
@@ -206,7 +226,7 @@ pub(crate) fn build(config: &Config, project: &Project, content: &Content) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::DocStyle;
+    use crate::config::{DocStyle, Language};
 
     fn project() -> (Project, Content) {
         let mut p = Project::new();
@@ -273,10 +293,12 @@ mod tests {
         let (p, content) = two_docs();
         let md = build(&Config { style: DocStyle::Gost7_32, out: DocOut::Markdown, single: false, ..Config::default() }, &p, &content).unwrap();
         assert!(text_of(&md.0, "b/one.md").contains("Раздел Rust"));
-        let html = build(&Config { style: DocStyle::Gost7_32, out: DocOut::Html, single: false, ..Config::default() }, &p, &content).unwrap();
+        let html = build(&Config { style: DocStyle::Gost7_32, out: DocOut::Html, single: false, languge: Language::Russian, ..Config::default() }, &p, &content).unwrap();
         assert!(text_of(&html.0, "b/one.html").contains("<i><span class=\"mono\">Rust</span></i>"));
-        let paged = build(&Config { style: DocStyle::Gost7_32, out: DocOut::Html, single: true, ..Config::default() }, &p, &content).unwrap();
+        let paged = build(&Config { style: DocStyle::Gost7_32, out: DocOut::Html, single: true, languge: Language::Russian, ..Config::default() }, &p, &content).unwrap();
         assert_eq!(text_of(&paged.0, "index.html").matches("<span class=\"mono\">Rust</span>").count(), 2);
+        let english = build(&Config { style: DocStyle::Gost7_32, out: DocOut::Html, single: false, languge: Language::English, ..Config::default() }, &p, &content).unwrap();
+        assert!(text_of(&english.0, "b/one.html").contains("Раздел Rust"));
     }
 
     #[test]
@@ -285,7 +307,7 @@ mod tests {
         p.add_file("a", "a.rush", "текст".into()).unwrap();
         p.add_content("Про Rust".into(), "a".into());
         let (content, _) = Content::resolve(&p.content, &p.dirs, &p.resources);
-        let (files, _) = build(&Config { style: DocStyle::Gost7_32, out: DocOut::Html, single: false, ..Config::default() }, &p, &content).unwrap();
+        let (files, _) = build(&Config { style: DocStyle::Gost7_32, out: DocOut::Html, single: false, languge: Language::Russian, ..Config::default() }, &p, &content).unwrap();
         let page = text_of(&files, "a.html");
         assert!(page.contains("<title>Про Rust</title>"), "{page}");
         assert!(page.contains("<header class=\"title\">\n\t<span class=\"name\">Про <i><span class=\"mono\">Rust</span></i></span>\n</header>"), "{page}");
@@ -344,6 +366,31 @@ mod tests {
 текст
 
 # X"), "{md}");
+    }
+
+    #[test]
+    fn math_font_shipped_only_with_formulas() {
+        let math_path = format!("{FONTS_DIR}/{}", MATH_FONT.0);
+        let (p, content) = project();
+        for single in [false, true] {
+            let config = Config { style: DocStyle::Gost7_32, out: DocOut::Html, single, ..Config::default() };
+            let (files, _) = build(&config, &p, &content).unwrap();
+            assert!(!files.iter().any(|f| f.path == math_path), "single={single}");
+        }
+
+        let mut p = Project::new();
+        p.add_file("a", "a.rush", "\\$ Квадрат\nx^2\n\\$".into()).unwrap();
+        p.add_content("Документ".into(), "a".into());
+        let (content, _) = Content::resolve(&p.content, &p.dirs, &p.resources);
+        for single in [false, true] {
+            let config = Config { style: DocStyle::Gost7_32, out: DocOut::Html, single, ..Config::default() };
+            let (files, _) = build(&config, &p, &content).unwrap();
+            assert!(files.iter().any(|f| f.path == math_path), "single={single}: {:?}", paths(&files));
+            let css = text_of(&files, "style.css");
+            assert!(css.contains(&format!("font-family:'STIX Two Math';src:url('fonts/{}') format('woff2')", MATH_FONT.0)), "{css}");
+        }
+        let md = build(&Config { style: DocStyle::Gost7_32, out: DocOut::Markdown, single: true, ..Config::default() }, &p, &content).unwrap();
+        assert!(!md.0.iter().any(|f| f.path.starts_with(FONTS_DIR)));
     }
 
     #[test]

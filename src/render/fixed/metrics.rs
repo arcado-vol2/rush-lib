@@ -30,6 +30,14 @@ impl Metrics {
             .sum();
         units as f32 / upem * size
     }
+
+    pub(crate) fn baseline(&self, font: Font, size: f32, lh: f32) -> f32 {
+        let face = &self.faces[index(font)];
+        let upem = face.units_per_em() as f32;
+        let asc = face.ascender() as f32 / upem * size;
+        let desc = -(face.descender() as f32) / upem * size;
+        (lh - asc - desc) / 2.0 + asc
+    }
 }
 
 #[cfg(test)]

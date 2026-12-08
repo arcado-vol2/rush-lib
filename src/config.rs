@@ -22,7 +22,8 @@ impl ConfigConst for DocStyle {
     }
 
     fn from_name(name: &str) -> Option<Self> {
-        match name {
+        let low  = name.to_lowercase();
+        match low.as_str() {
             "gost7-32" => Some(DocStyle::Gost7_32),
             "modern" => Some(DocStyle::Modern),
             "blog" => Some(DocStyle::Blog),
@@ -53,7 +54,8 @@ impl ConfigConst for DocOut {
     }
 
     fn from_name(name: &str) -> Option<Self> where Self: Sized {
-        match name {
+        let low  = name.to_lowercase();
+        match low.as_str() {
             "html" => Some(DocOut::Html),
             "markdown" => Some(DocOut::Markdown),
             "pdf" => Some(DocOut::Pdf),
@@ -82,11 +84,43 @@ impl ConfigConst for Theme {
     }
     
     fn from_name(name: &str) -> Option<Self> where Self: Sized {
-        match name {
+        let low  = name.to_lowercase();
+        match low.as_str() {
             "auto" => Some(Theme::Auto),
             "light" => Some(Theme::Light),
             "dark" => Some(Theme::Dark),
             _ => None,
+        }
+    }
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Language {
+    English,
+    Russian
+}
+
+impl Default for Language {
+    fn default() -> Self {
+        Self::English
+    }
+}
+
+impl ConfigConst for Language {
+    fn out_name(&self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Russian => "ru"
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> where Self: Sized {
+        let low  = name.to_lowercase();
+        match low.as_str() {
+            "ru" | "russian" => Some(Self::Russian),
+            "en" | "english" => Some(Self::English),
+            _ => None
         }
     }
 }
@@ -99,4 +133,5 @@ pub struct Config {
     pub single: bool,
     pub no_js: bool,
     pub theme: Theme,
+    pub languge: Language
 }

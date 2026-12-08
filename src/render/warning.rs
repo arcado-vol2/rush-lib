@@ -1,4 +1,4 @@
-use crate::config::{DocOut, DocStyle, Theme};
+use crate::config::{DocOut, DocStyle, Language, Theme};
 use crate::parse::common::RefKind;
 
 
@@ -34,7 +34,10 @@ pub enum RenderWarningKind {
     BlockTallerThanPage,
     Unsupported(Feature),
     UnsupportedTheme(Theme),
-    UnknownProgrammingLanguage(String)
+    UnsupportedLanguage { requested: Language, fallback: Language },
+    UnknownProgrammingLanguage(String),
+    TooLongFormula{max: f32, received: f32},
+    MathMissingGlyphs(Vec<char>)
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -9,7 +9,7 @@ pub(crate) fn blocks(entries: &[TocEntry], pages: Option<&HashMap<String, usize>
     let w = ctx.w;
     let title_role = &toc.title_role;
     let mut title = ctx.inline(title_role);
-    title.text(toc.title);
+    title.text(ctx.style.captions().toc_title);
     let title_lines = title.lines(Layout::of(title_role, w));
     let mut out = vec![Block {
         pieces: title_lines.into_iter().map(|line| Piece { height: line.lh, items: vec![Item::Line { y: 0.0, line }], notes: vec![] }).collect(),

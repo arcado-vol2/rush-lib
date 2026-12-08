@@ -66,12 +66,10 @@ const LIGHT: Palette = Palette {
         nav_color: Color { r: 0x36, g: 0x41, b: 0x49 },
         nav_current_bg: None,
         nav_current_color: Color { r: 0x10, g: 0x80, b: 0xd0 },
-        nav_current_bar: Color { r: 0x10, g: 0x80, b: 0xd0 },
         nav_current_bold: false,
         nav_dir: Color { r: 0x8c, g: 0x8c, b: 0x8c },
         dir_case: DirCase::Plain,
         accent: Color { r: 0x10, g: 0x80, b: 0xd0 },
-        nav_title: None,
     },
     bar_bg: Color { r: 0xff, g: 0xff, b: 0xff },
     bar_color: Color { r: 0x33, g: 0x33, b: 0x33 },
@@ -108,12 +106,10 @@ const DARK: Palette = Palette {
         nav_color: Color { r: 0xa1, g: 0xad, b: 0xb8 },
         nav_current_bg: None,
         nav_current_color: Color { r: 0x3b, g: 0xa0, b: 0xe0 },
-        nav_current_bar: Color { r: 0x3b, g: 0xa0, b: 0xe0 },
         nav_current_bold: false,
         nav_dir: Color { r: 0x77, g: 0x80, b: 0x88 },
         dir_case: DirCase::Plain,
         accent: Color { r: 0x3b, g: 0xa0, b: 0xe0 },
-        nav_title: None,
     },
     bar_bg: Color { r: 0x14, g: 0x16, b: 0x17 },
     bar_color: Color { r: 0xc5, g: 0xcb, b: 0xd1 },
@@ -158,6 +154,16 @@ fn styled(p: &Palette) -> Style {
     let small = Role::text(SMALL, SMALL_LH);
     let around = |space| Role { space_before: space, space_after: space, ..text };
     let caption = |align| Role { align, space_after: 6.0, ..small };
+    let captions = Captions {
+        table: Caption { named: "{n}\u{a0}\u{a0}", anonymous: "", role: caption(Align::Left), caption_after: false, index_color: Some(p.muted) },
+        image: Caption { named: "{n}\u{a0}\u{a0}", anonymous: "", role: Role { space_after: 0.0, space_before: 6.0, ..caption(Align::Center) }, caption_after: true, index_color: Some(p.muted) },
+        code: Caption { named: "{n}\u{a0}\u{a0}", anonymous: "", role: Role { font: Font::BOLD, bg_color: Some(p.code_cap), text_color: Some(p.code_color), ..caption(Align::Left) }, caption_after: false, index_color: Some(p.muted) },
+        table_cont: "{n}",
+        formula: "({n})",
+        toc_title: "Содержание",
+        nav_title: None,
+        comment_prefix: None,
+    };
 
     Style {
         name: DocStyle::Blog,
@@ -178,7 +184,6 @@ fn styled(p: &Palette) -> Style {
 
         body: paragraph,
         comment: Role { text_color: Some(p.comment), squeeze: 16.0, marg_before: 4.0, marg_after: 4.0, ..paragraph },
-        comment_prefix: None,
         comment_bar: Some(p.comment_bar),
         doc_title: Role { break_before: true, space_before: 0.0, ..h1 },
         headers: [h1, sized(1.6), sized(1.35), sized(1.15), sized(1.0)],
@@ -188,13 +193,12 @@ fn styled(p: &Palette) -> Style {
         list_step: STEP,
         list_hang: true,
         markers: Markers { ordered: "{n}.\u{a0}", unordered: "•\u{a0}" },
-        captions: Captions {
-            table: Caption { named: "{n}\u{a0}\u{a0}", anonymous: "", role: caption(Align::Left), caption_after: false, index_color: Some(p.muted) },
-            image: Caption { named: "{n}\u{a0}\u{a0}", anonymous: "", role: Role { space_after: 0.0, space_before: 6.0, ..caption(Align::Center) }, caption_after: true, index_color: Some(p.muted) },
-            code: Caption { named: "{n}\u{a0}\u{a0}", anonymous: "", role: Role { font: Font::BOLD, bg_color: Some(p.code_cap), text_color: Some(p.code_color), ..caption(Align::Left) }, caption_after: false, index_color: Some(p.muted) },
-            table_cont: "{n}",
-            formula: "({n})",
-        },
+        supported_languages: vec![Language::Russian, Language::English],
+        language: Language::default(),
+        captions: HashMap::from([
+            (Language::Russian, captions),
+            (Language::English, Captions { toc_title: "Contents", ..captions }),
+        ]),
 
         figure: around(LH / 2.0),
         images: Images { gap: 6.0, px: 0.75, broken_h: 3.0 * LH },
@@ -234,7 +238,6 @@ fn styled(p: &Palette) -> Style {
             rule_top: 3.0,
         },
         toc: Some(Toc {
-            title: "Содержание",
             max_level: 3,
             title_role: Role { break_before: false, space_after: SIZE, ..h1 },
             entry: text,

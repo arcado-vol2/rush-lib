@@ -54,12 +54,10 @@ pub(super) fn style() -> Style {
             nav_color: Color::new(0x22, 0x22, 0x22),
             nav_current_bg: None,
             nav_current_color: Color::BLACK,
-            nav_current_bar: Color::BLACK,
             nav_current_bold: true,
             nav_dir: Color::new(0x55, 0x55, 0x55),
             dir_case: DirCase::Upper,
             accent: Color::BLACK,
-            nav_title: Some("Содержание"),
         },
         screen: Screen { column: 310.0 * MM, pad: [5.0 * MM, 15.0 * MM, 20.0 * MM, 30.0 * MM] },
         dark: None,
@@ -69,7 +67,6 @@ pub(super) fn style() -> Style {
 
         body: paragraph,
         comment: Role { font: Font::ITALIC, ..paragraph },
-        comment_prefix: Some("Комментарий:"),
         comment_bar: None,
         doc_title: Role { break_before: true, ..title },
         headers: [
@@ -84,13 +81,30 @@ pub(super) fn style() -> Style {
         list_step: INDENT,
         list_hang: false,
         markers: Markers { ordered: "{n})\u{a0}", unordered: "–\u{a0}" },
-        captions: Captions {
-            table: Caption { named: "Таблица\u{a0}{n}\u{a0}—\u{a0}", anonymous: "Таблица\u{a0}{n}", role: text, caption_after: false, index_color: None },
-            image: Caption { named: "Рисунок\u{a0}{n}\u{a0}— ", anonymous: "Рисунок\u{a0}{n}", role: Role { align: Align::Center, ..text }, caption_after: true, index_color: None },
-            code: Caption { named: "Листинг\u{a0}{n}\u{a0}—\u{a0}", anonymous: "Листинг\u{a0}{n}", role: text, caption_after: false, index_color: None },
-            table_cont: "Продолжение таблицы {n}",
-            formula: "({n})",
-        },
+        supported_languages: vec![Language::Russian, Language::English],
+        language: Language::default(),
+        captions: HashMap::from([
+            (Language::Russian, Captions {
+                table: Caption { named: "Таблица\u{a0}{n}\u{a0}—\u{a0}", anonymous: "Таблица\u{a0}{n}", role: text, caption_after: false, index_color: None },
+                image: Caption { named: "Рисунок\u{a0}{n}\u{a0}— ", anonymous: "Рисунок\u{a0}{n}", role: Role { align: Align::Center, ..text }, caption_after: true, index_color: None },
+                code: Caption { named: "Листинг\u{a0}{n}\u{a0}—\u{a0}", anonymous: "Листинг\u{a0}{n}", role: text, caption_after: false, index_color: None },
+                table_cont: "Продолжение таблицы {n}",
+                formula: "({n})",
+                toc_title: "Содержание",
+                nav_title: Some("Содержание"),
+                comment_prefix: Some("Комментарий:"),
+            }),
+            (Language::English, Captions {
+                table: Caption { named: "Table\u{a0}{n}\u{a0}—\u{a0}", anonymous: "Table\u{a0}{n}", role: text, caption_after: false, index_color: None },
+                image: Caption { named: "Figure\u{a0}{n}\u{a0}— ", anonymous: "Figure\u{a0}{n}", role: Role { align: Align::Center, ..text }, caption_after: true, index_color: None },
+                code: Caption { named: "Listing\u{a0}{n}\u{a0}—\u{a0}", anonymous: "Listing\u{a0}{n}", role: text, caption_after: false, index_color: None },
+                table_cont: "Continuation of table {n}",
+                formula: "({n})",
+                toc_title: "Contents",
+                nav_title: Some("Contents"),
+                comment_prefix: Some("Comment:"),
+            }),
+        ]),
 
         figure: around(LH / 2.0),
         images: Images { gap: 6.0, px: 0.75, broken_h: 3.0 * LH },
@@ -117,7 +131,6 @@ pub(super) fn style() -> Style {
             
         },
         toc: Some(Toc {
-            title: "Содержание",
             max_level: 3,
             title_role: Role { break_before: false, ..title },
             entry: text,

@@ -17,9 +17,14 @@ const BASE_CSS: &str = include_str!("../../templates/html/base.css");
 pub(crate) const CSS_NAME: &str = "style.css";
 
 /// Scripts to save choises
-const THEME_INIT: &str = "\n\t<script>\n\t\ttry {\n\t\t\tvar t = localStorage.getItem('rush-theme');\n\t\t\tif (t == 'light' || t == 'dark') document.documentElement.dataset.theme = t;\n\t\t} catch (e) {}\n\t</script>";
-const THEME_SWITCH: &str = "var d=document.documentElement,t=d.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');t=t=='dark'?'light':'dark'; d.dataset.theme=t;try{localStorage.setItem('rush-theme',t)}catch(e){}";
+/// The choice also travels in `?theme=` of local links: on file:// each folder may get its own storage
+const THEME_INIT: &str = "\n\t<script>\n\t\t(function () {\n\t\t\tvar t = (location.search.match(/[?&]theme=(light|dark)/) || [])[1];\n\t\t\ttry {\n\t\t\t\tif (t) localStorage.setItem('rush-theme', t);\n\t\t\t\telse t = localStorage.getItem('rush-theme');\n\t\t\t} catch (e) {}\n\t\t\tif (t == 'light' || t == 'dark') {\n\t\t\t\tdocument.documentElement.dataset.theme = t;\n\t\t\t\twindow.rushTheme = t;\n\t\t\t}\n\t\t\tdocument.addEventListener('click', function (e) {\n\t\t\t\tvar a = e.target.closest && e.target.closest('a[href]'),\n\t\t\t\t\th = a && a.getAttribute('href');\n\t\t\t\tif (!h || !window.rushTheme || h.charAt(0) == '#' || h.indexOf('//') == 0 || /^[a-z][a-z0-9+.-]*:/i.test(h)) return;\n\t\t\t\tvar u = new URL(a.href);\n\t\t\t\tu.searchParams.set('theme', window.rushTheme);\n\t\t\t\ta.href = u.href;\n\t\t\t});\n\t\t})();\n\t</script>";
+const THEME_SWITCH: &str = "var d=document.documentElement,t=d.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');t=t=='dark'?'light':'dark'; d.dataset.theme=t;window.rushTheme=t;try{localStorage.setItem('rush-theme',t)}catch(e){}";
 const NAV_INIT: &str = "\n\t<script>\n\t\t(function () {\n\t\t\tvar b = document.getElementById('nav-toggle'),\n\t\t\t\tw = matchMedia('(min-width: 901px)');\n\t\t\ttry {\n\t\t\t\tif (w.matches && localStorage.getItem('rush-nav') == 'hidden')\n\t\t\t\tb.checked = true;\n\t\t\t} catch (e) {}\n\t\t\tb.addEventListener('change', function () {\n\t\t\t\tif (w.matches)\n\t\t\t\t\ttry {\n\t\t\t\t\t\tlocalStorage.setItem('rush-nav', b.checked ? 'hidden' : 'shown');\n\t\t\t\t\t} catch (e) {}\n\t\t\t});\n\t\t})();\n\t</script>";
+/// Header and nav icons
+const BURGER_ICON: &str = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"square\" aria-hidden=\"true\"><path d=\"M4 6H20M4 12H20M4 18H20\"/></svg>";
+const THEME_ICON: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><path d=\"M12 4A8 8 0 0 0 12 20Z\" fill=\"currentColor\"/></svg>";
+const ARROW_ICON: &str = "<svg class=\"arrow\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M8 5L17 12L8 19Z\" fill=\"currentColor\"/></svg>";
 /// Scripts to copy from code block
 const COPY_BUTTON: &str = "<button type=\"button\" class=\"copy\" title=\"Скопировать код\" aria-label=\"Скопировать код\">\n\t\t\t\t<svg class=\"copy-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"square\" stroke-linejoin=\"miter\" aria-hidden=\"true\">\n\t\t\t\t\t<g transform=\"translate(24 0) scale(-1 1)\">\n\t\t\t\t\t\t<rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"0\"/>\n\t\t\t\t\t\t\t<path d=\"M5 15H4V4H15V5\"/>\n\t\t\t\t\t\t</g>\n\t\t\t\t\t</svg>\n\t\t\t\t<svg class=\"ok-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"square\" stroke-linejoin=\"miter\" aria-hidden=\"true\">\n\t\t\t\t\t<path d=\"M4.5 12.5 9.5 17.5 19.5 6.5\"/>\n\t\t\t\t</svg>\n\t\t\t</button>";
 const COPY_SCRIPT: &str = "\n<script>\n\t(function () {\n\t\tfunction ok(b) {\n\t\t\tb.classList.add('done');\n\t\t\tsetTimeout(function () {\n\t\t\t\tb.classList.remove('done');\n\t\t\t}, 1200);\n\t\t}\n\t\tfunction plain(b, t) {\n\t\t\tvar a = document.createElement('textarea');\n\t\t\ta.value = t;\n\t\t\ta.setAttribute('readonly', '');\n\t\t\ta.style.position = 'fixed';\n\t\t\ta.style.top = '-1000pt';\n\t\t\ta.style.opacity = '0';\n\t\t\tdocument.body.appendChild(a);\n\t\t\ta.select();\n\t\t\tvar r = false;\n\t\t\ttry {\n\t\t\t\tr = document.execCommand('copy');\n\t\t\t} catch (e) {}\n\t\t\tdocument.body.removeChild(a);\n\t\t\tif (r) ok(b);\n\t\t}\n\t\tdocument.addEventListener('click', function (e) {\n\t\t\tvar b = e.target.closest('.code > .cap > .copy');\n\t\t\tif (!b) return;\n\t\t\tvar p = b.closest('.code').querySelector('pre.src'),\n\t\t\t\tt = p ? p.textContent : '';\n\t\t\tif (navigator.clipboard && navigator.clipboard.writeText) {\n\t\t\t\tnavigator.clipboard.writeText(t).then(\n\t\t\t\t\tfunction () {\n\t\t\t\t\t\tok(b);\n\t\t\t\t\t},\n\t\t\t\t\tfunction () {\n\t\t\t\t\t\tplain(b, t);\n\t\t\t\t\t},\n\t\t\t\t);\n\t\t\t} else {\n\t\t\t\tplain(b, t);\n\t\t\t}\n\t\t});\n\t})();\n</script>";
@@ -84,9 +89,9 @@ fn role_rules(style: &Style) -> Vec<(&'static str, &Role, Option<String>, bool)>
         ("main .notes > .note", &style.notes.role, None, false),
         ("main .formula > .name", &style.formula_cap.role, None, false),
         ("main .formula > .cap", &style.formula_cap.role, None, false),
-        ("main .table > .cap", &style.captions.table.role, None, false),
-        ("main .figure > .cap", &style.captions.image.role, None, false),
-        ("main .code > .cap", &style.captions.code.role, None, false),
+        ("main .table > .cap", &style.captions().table.role, None, false),
+        ("main .figure > .cap", &style.captions().image.role, None, false),
+        ("main .code > .cap", &style.captions().code.role, None, false),
     ]
 }
 
@@ -99,9 +104,9 @@ fn palette_css(out: &mut String, style: &Style, scope: &str) {
     let bar = &style.title_bar;
     let root = if scope.is_empty() { ":root" } else { scope };
     let _ = writeln!(out, "{root} {{ --paper: {}; --ink: {}; --line: {}; --nav-bg: {}; --nav-color: {}; --nav-cur-bg: {}; \
-        --nav-cur-color: {}; --nav-cur-bar: {}; --nav-dir: {}; --accent: {}; --bar-bg: {}; --bar-color: {}; }}",
+        --nav-cur-color: {}; --nav-dir: {}; --accent: {}; --bar-bg: {}; --bar-color: {}; }}",
         c.paper.to_hex_tag(), c.ink.to_hex_tag(), c.line.to_hex_tag(), c.nav_bg.to_hex_tag(), c.nav_color.to_hex_tag(),
-        color(c.nav_current_bg, "transparent"), c.nav_current_color.to_hex_tag(), c.nav_current_bar.to_hex_tag(),
+        color(c.nav_current_bg, "transparent"), c.nav_current_color.to_hex_tag(),
         c.nav_dir.to_hex_tag(), c.accent.to_hex_tag(), color(bar.bg, "var(--paper)"), color(bar.color, "var(--ink)"));
     let sel = |s: &str| if scope.is_empty() { s.to_string() } else { format!("{scope} {s}") };
     for (s, role, _, _) in role_rules(style) {
@@ -110,7 +115,7 @@ fn palette_css(out: &mut String, style: &Style, scope: &str) {
     for (s, role) in [("main .list", &style.list), ("main .notes", &style.notes.role)] {
         let _ = writeln!(out, "{} {{ background-color: {}; }}", sel(s), color(role.bg_color, "transparent"));
     }
-    for (s, cap) in [("main .table > .cap > .index", &style.captions.table), ("main .figure > .cap > .index", &style.captions.image), ("main .code > .cap > .index", &style.captions.code)] {
+    for (s, cap) in [("main .table > .cap > .index", &style.captions().table), ("main .figure > .cap > .index", &style.captions().image), ("main .code > .cap > .index", &style.captions().code)] {
         let _ = writeln!(out, "{} {{ color: {}; }}", sel(s), color(cap.index_color, "inherit"));
     }
     let _ = writeln!(out, "{} {{ color: {}; }}", sel("main .formula .index"), color(style.formula_cap.index_color, "inherit"));
@@ -281,11 +286,12 @@ fn formula_css(out: &mut String, style: &Style) {
         let _ = writeln!(out, "main .formula {{ border-radius: {}pt; }}", style.code_radius);
     }
     let _ = writeln!(out, "main .formula > .cap {{ grid-row: 1; grid-column: 1; display: flex; align-items: baseline; gap: 1em; \
-        margin: -{y}pt -{x}pt {}pt; padding: {top}pt {right}pt {bottom}pt {left}pt; border-bottom: {}pt solid; }}",
-        head.gap, head.rule_w);
+        margin: -{y}pt -{x}pt 0; padding: {top}pt {right}pt {bottom}pt {left}pt; border-bottom: {}pt solid; }}",
+        head.rule_w);
     out.push_str("main .formula > .cap > .name { flex: 1 1 auto; min-width: 0; }\n");
     out.push_str("main .formula > .cap > .index { flex: none; margin-left: auto; }\n");
-    let _ = writeln!(out, "main .formula > .body {{ overflow-x: auto; padding-bottom: {}pt; }}", head.gap);
+    // overflow-x clips vertically too: the gap under the band is padding, so the math ink above its box stays visible
+    let _ = writeln!(out, "main .formula > .body {{ overflow-x: auto; padding: {0}pt 0 {0}pt; }}", head.gap);
 }
 
 fn table_css(out: &mut String, style: &Style) {
@@ -383,7 +389,7 @@ impl Writer<'_> {
     }
 
     fn captioned(&self, out: &mut String, caption: &Caption, body: impl FnOnce(&mut String) -> fmt::Result) -> fmt::Result {
-        let after = self.ctx.style.captions.of(caption.kind).caption_after;
+        let after = self.ctx.style.captions().of(caption.kind).caption_after;
         if !after {
             self.caption(out, caption)?;
         }
@@ -534,7 +540,7 @@ impl Writer<'_> {
                 }
                 out.write_str("\n\t\t<div class=\"body\">\n\t\t\t")?;
                 match mathml {
-                    Some(m) => out.write_str(m)?,
+                    Some(m) => out.write_str(m.data.as_str())?,
                     None => out.write_str("<span class=\"error\">??</span>")?,
                 }
                 out.write_str("\n\t\t</div>")?;
@@ -549,7 +555,7 @@ impl Writer<'_> {
             Block::Code { caption, lines, anchor, lang } => {
                 write!(out, "\t<div class=\"code\" id=\"{}\">", anchor.id())?;
                 let named = !(caption.label.is_empty() && caption.name.is_none());
-                let after = style.captions.of(caption.kind).caption_after;
+                let after = style.captions().of(caption.kind).caption_after;
                 // with a code head the caption becomes a header band; the band also hosts the copy button
                 let head = style.code_head.is_some();
                 let copy = head && self.ctx.scripts;
@@ -641,7 +647,7 @@ impl Writer<'_> {
 
         let (res, style) = (self.ctx.res, self.ctx.style);
         out.write_str("\n\n<nav class=\"toc\">")?;
-        if let Some(title) = style.chrome.nav_title {
+        if let Some(title) = style.captions().nav_title {
             out.write_str("\n\t<div class=\"nav-title\">")?;
             escape(out, title)?;
             out.write_str("</div>")?;
@@ -663,7 +669,7 @@ impl Writer<'_> {
                 }
                 out.write_char('>')?;
                 indent(out, depth + 2);
-                write!(out, "<summary style=\"--level: {depth}\">")?;
+                write!(out, "<summary style=\"--level: {depth}\">{ARROW_ICON}")?;
                 self.runs(out, &ir::styled_runs(&item.dirs[depth], style))?;
                 out.write_str("</summary>")?;
             }
@@ -760,13 +766,15 @@ impl Semantic for Html {
         }
         out.write_str("\n<header class=\"title\">")?;
         if burger {
-            out.push_str("\n\t<label for=\"nav-toggle\" class=\"burger\" title=\"Меню\" aria-label=\"Меню\">☰</label>");
+            out.push_str("\n\t<label for=\"nav-toggle\" class=\"burger\" title=\"Меню\" aria-label=\"Меню\">");
+            out.push_str(BURGER_ICON);
+            out.push_str("</label>");
         }
         out.write_str("\n\t<span class=\"name\">")?;
         w.runs(&mut out, &ir::styled_runs(&doc.title, style))?;
         out.write_str("</span>")?;
         if theme_button {
-            write!(out, "\n\t<button type=\"button\" class=\"theme\" title=\"Тема\" aria-label=\"Сменить тему\" onclick=\"{THEME_SWITCH}\">◐</button>")?;
+            write!(out, "\n\t<button type=\"button\" class=\"theme\" title=\"Тема\" aria-label=\"Сменить тему\" onclick=\"{THEME_SWITCH}\">{THEME_ICON}</button>")?;
         }
         out.write_str("\n</header>")?;
         if has_nav {
@@ -821,9 +829,9 @@ mod tests {
     fn nav_groups_dirs_and_opens_current() {
         let (files, _) = site(Config { style: DocStyle::Blog, ..Config::default() });
         let two = page(&files, "a/b/two.html");
-        assert!(two.contains("\n\t<details class=\"dir\" open>\n\t\t<summary style=\"--level: 0\">Раздел A</summary>"), "{two}");
-        assert!(two.contains("\n\t\t<details class=\"dir\" open>\n\t\t\t<summary style=\"--level: 1\">b</summary>"), "{two}");
-        assert!(two.contains("\n\t<details class=\"dir\">\n\t\t<summary style=\"--level: 0\">c</summary>"), "{two}");
+        assert!(two.contains(&format!("\n\t<details class=\"dir\" open>\n\t\t<summary style=\"--level: 0\">{ARROW_ICON}Раздел A</summary>")), "{two}");
+        assert!(two.contains(&format!("\n\t\t<details class=\"dir\" open>\n\t\t\t<summary style=\"--level: 1\">{ARROW_ICON}b</summary>")), "{two}");
+        assert!(two.contains(&format!("\n\t<details class=\"dir\">\n\t\t<summary style=\"--level: 0\">{ARROW_ICON}c</summary>")), "{two}");
         assert!(two.contains("Два</a>\n\t\t</details>\n\t</details>\n\t<details"), "{two}");
         let intro = page(&files, "intro.html");
         assert!(!intro.contains("<details class=\"dir\" open>"), "{intro}");
@@ -926,7 +934,7 @@ mod tests {
 
     #[test]
     fn gost_keeps_plain_code_caption() {
-        let (files, _) = code_site(Config { style: DocStyle::Gost7_32, ..Config::default() });
+        let (files, _) = code_site(Config { style: DocStyle::Gost7_32, languge: crate::config::Language::Russian, ..Config::default() });
         let html = page(&files, "code.html");
         assert!(!html.contains("class=\"copy\""), "{html}");
         assert!(html.contains("<div class=\"cap\">\n\t\t\t<span class=\"index\">Листинг"), "{html}");

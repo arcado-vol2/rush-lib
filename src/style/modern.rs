@@ -45,6 +45,7 @@ pub(super) fn style() -> Style {
     let small = Role::text(SMALL, SMALL_LH);
     let around = |space| Role {space_before: space, space_after: space, ..text};
     let caption = Role {text_color: Some(Color::new(110, 100, 90)), font: Font::ITALIC, align: Align::Right, space_after: 10.0, ..small};
+    let code_caption = Role {font: Font { bold: true, ..Font::MONO }, align: Align::Left, bg_color: Some(CODE_HEAD_BG), text_color: Some(CODE_HEAD_INK), ..caption};
 
     Style {
          name: DocStyle::Modern,
@@ -64,12 +65,10 @@ pub(super) fn style() -> Style {
             nav_color: Color::new(0x3d, 0x37, 0x32),
             nav_current_bg: Some(Color::new(0xf3, 0xe6, 0xd8)),
             nav_current_color: Color::new(0x5c, 0x1d, 0x12),
-            nav_current_bar: ACCENT,
             nav_current_bold: false,
             nav_dir: TERRACOTTA,
             dir_case: DirCase::SmallCaps,
             accent: ACCENT,
-            nav_title: Some("Содержание"),
          },
          screen: Screen { column: 210.0 * MM, pad: [5.0 * MM, 15.0 * MM, 20.0 * MM, 20.0 * MM] },
          dark: None,
@@ -79,7 +78,6 @@ pub(super) fn style() -> Style {
 
          body: paragraph,
          comment: Role {font: Font::ITALIC, first: INDENT / 2.0, bg_color: Some(Color::new(0xf4, 0xef, 0xe8)), text_color: Some(Color::new(110, 100, 90)), squeeze: 20.0, ..paragraph},
-         comment_prefix: Some(">"),
          comment_bar: None,
 
          doc_title: Role {break_before: true, ..h1},
@@ -97,13 +95,30 @@ pub(super) fn style() -> Style {
          list_step: INDENT / 2.0,
          list_hang: true,
          markers: Markers { ordered: "{n}.\u{a0}", unordered: "•\u{a0}" },
-         captions: Captions {
-            table: Caption { named: "Табл.\u{a0}{n}:\u{a0}\u{a0}", anonymous: "", role: caption, caption_after: false, index_color: Some(TERRACOTTA) },
-            image: Caption { named: "Рис.\u{a0}{n}:\u{a0}\u{a0}", anonymous: "", role: caption, caption_after: false, index_color: Some(TERRACOTTA) },
-            code: Caption { named: "{n}\u{a0}|\u{a0}", anonymous: "", role: Role {font: Font { bold: true, ..Font::MONO }, align: Align::Left, bg_color: Some(CODE_HEAD_BG), text_color: Some(CODE_HEAD_INK), ..caption}, caption_after: false, index_color: Some(TERRACOTTA) },
-            table_cont: "Табл. {n}",
-            formula: "({n})",
-        },
+         supported_languages: vec![Language::Russian, Language::English],
+         language: Language::default(),
+         captions: HashMap::from([
+            (Language::Russian, Captions {
+                table: Caption { named: "Табл.\u{a0}{n}:\u{a0}\u{a0}", anonymous: "", role: caption, caption_after: false, index_color: Some(TERRACOTTA) },
+                image: Caption { named: "Рис.\u{a0}{n}:\u{a0}\u{a0}", anonymous: "", role: caption, caption_after: false, index_color: Some(TERRACOTTA) },
+                code: Caption { named: "{n}\u{a0}|\u{a0}", anonymous: "", role: code_caption, caption_after: false, index_color: Some(TERRACOTTA) },
+                table_cont: "Табл. {n}",
+                formula: "({n})",
+                toc_title: "Содержание",
+                nav_title: Some("Содержание"),
+                comment_prefix: Some(">"),
+            }),
+            (Language::English, Captions {
+                table: Caption { named: "Tab.\u{a0}{n}:\u{a0}\u{a0}", anonymous: "", role: caption, caption_after: false, index_color: Some(TERRACOTTA) },
+                image: Caption { named: "Fig.\u{a0}{n}:\u{a0}\u{a0}", anonymous: "", role: caption, caption_after: false, index_color: Some(TERRACOTTA) },
+                code: Caption { named: "{n}\u{a0}|\u{a0}", anonymous: "", role: code_caption, caption_after: false, index_color: Some(TERRACOTTA) },
+                table_cont: "Tab. {n}",
+                formula: "({n})",
+                toc_title: "Contents",
+                nav_title: Some("Contents"),
+                comment_prefix: Some(">"),
+            }),
+         ]),
         figure: around(LH / 2.0),
         images: Images { gap: 6.0, px: 0.75, broken_h: 3.0 * LH },
         formula: Role { squeeze: 14.0, ..around(LH) },
@@ -133,7 +148,6 @@ pub(super) fn style() -> Style {
             rule_top: 3.0,
         },
         toc: Some(Toc {
-            title: "Содержание",
             max_level: 3,
             title_role: Role { break_before: false, ..title },
             entry: text,

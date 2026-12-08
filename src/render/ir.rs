@@ -3,9 +3,9 @@ use crate::parse::common::{Named, RefKind};
 use crate::parse::rush::{Aligment, InlineEl, ListEl, ListElKind, Node, OuterLink, Rush, Span, TableEl};
 use crate::render::warning::{Feature, RenderWarning, RenderWarningKind};
 use crate::resources::{FileId, Id, ImageId, Resources};
-use crate::style::{fill, Align, Font, Style};
-use latex2mathml::{latex_to_mathml, DisplayStyle};
+use crate::style::{Align, Font, Style, fill};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use mathjax_lib::Render;
 use url::{ParseError, Url};
 use syntect::parsing::{SyntaxSet};
 
@@ -154,7 +154,7 @@ pub(crate) enum Block {
     Header { level: u8, number: Option<String>, runs: Vec<Run>, anchor: Anchor },
     List(Vec<ListItem>),
     Figure { caption: Caption, image: Option<Id<ImageId>>, scale: u16, anchor: Anchor },
-    Formula { name: Option<Vec<Run>>, mathml: Option<String>, src: String, number: String, anchor: Anchor },
+    Formula { name: Option<Vec<Run>>, mathml: Option<mathjax_lib::Rendered<String>>, src: String, number: String, anchor: Anchor },
     Code { caption: Caption, lang: Option<String>, lines: Vec<String>, anchor: Anchor },
     Table { caption: Caption, cont: String, aligns: Vec<Align>, widths: Option<Vec<f32>>, head: Vec<Vec<Cell>>, body: Vec<Vec<Cell>>, anchor: Anchor },
     Notes(Vec<NoteDef>),
@@ -356,12 +356,29 @@ fn merge_cells(mut rows: Vec<Vec<TableEl>>, cols: usize) -> Vec<Vec<Slot>> {
     out
 }
 
+/// Formula parser and renderer, made once per render and shared by every document.
+pub(crate) struct Math {
+    parser: mathjax_lib::Parser,
+    renderer: mathjax_lib::MathML<'static>,
+}
+
+impl Math {
+    pub(crate) fn new() -> Self {
+        Self {
+            parser: mathjax_lib::Parser::default().with_pkg(mathjax_lib::Package::Ams),
+            // The font is named explicitly: its file is what `MATH_FONT` ships to the page.
+            renderer: mathjax_lib::MathML::with_font(&mathjax_lib::STIX_TWO_MATH, true),
+        }
+    }
+}
+
 struct Ctx<'c> {
     style: &'c Style,
     file: String,
     notes: Notes,
     used: BTreeSet<Feature>,
     warn: &'c mut Vec<RenderWarning>,
+    math: &'c Math,
 }
 
 impl Ctx<'_> {
@@ -428,11 +445,7 @@ impl Ctx<'_> {
     }
 
     fn caption(&mut self, kind: CaptionKind, named: Named<Vec<Span>>) -> (Caption, u16) {
-        let tpl = match kind {
-            CaptionKind::Table => &self.style.captions.table,
-            CaptionKind::Image => &self.style.captions.image,
-            CaptionKind::Code => &self.style.captions.code,
-        };
+        let tpl = self.style.captions().of(kind);
         match named {
             Named::WithName { name, index } => {
                 let label = fill(tpl.named, index);
@@ -501,12 +514,15 @@ fn doc(k: usize, src: Source, ctx: &mut Ctx, toc: &mut Vec<TocEntry>) -> Doc {
     let referenced = note_refs(&src.rush.nodes);
     let mut defs: HashMap<u16, Vec<Span>> = HashMap::new();
     let mut blocks = Vec::new();
+
+    let math = ctx.math;
+
     for node in src.rush.nodes {
         let block = match node {
             Node::Paragraph(p) => Block::Para { kind: ParaKind::Body, runs: ctx.runs(p.content) },
             Node::Comment(c) => {
                 let mut runs = Vec::new();
-                if let Some(prefix) = style.comment_prefix {
+                if let Some(prefix) = style.captions().comment_prefix {
                     runs.push(Run::text(prefix));
                     runs.push(Run::plain(RunText::Space));
                 }
@@ -555,14 +571,25 @@ fn doc(k: usize, src: Source, ctx: &mut Ctx, toc: &mut Vec<TocEntry>) -> Doc {
                     Named::Anonymous { index } => (index, None),
                 };
                 let src = f.content.join("\n");
-                let mathml = match latex_to_mathml(&src, DisplayStyle::Block) {
+                
+                let formula = match math.parser.parse(&src)  {
                     Ok(m) => Some(m),
                     Err(e) => {
                         ctx.warn(RenderWarningKind::InvalidFormula(e.to_string()));
                         None
                     }
                 };
-                let number = fill(style.captions.formula, index);
+
+                let mathml = formula.and_then(
+                    |f| match math.renderer.render(&f) {
+                        Ok(s) => Some(s),
+                        Err(_) => None
+                    }
+                );
+                if let Some(m) = mathml.as_ref().filter(|m| !m.missing.is_empty()) {
+                    ctx.warn(RenderWarningKind::MathMissingGlyphs(m.missing.clone()));
+                }
+                let number = fill(style.captions().formula, index);
                 Block::Formula { name, mathml, src, number, anchor: Anchor::Formula(index) }
             }
             Node::Code(c) => {
@@ -596,7 +623,7 @@ fn doc(k: usize, src: Source, ctx: &mut Ctx, toc: &mut Vec<TocEntry>) -> Doc {
                 let body = ctx.table(t.cells, cols);
                 Block::Table {
                     caption,
-                    cont: fill(style.captions.table_cont, index),
+                    cont: fill(style.captions().table_cont, index),
                     aligns: t.aligments.into_iter().map(align).collect(),
                     widths: t.widths,
                     head,
@@ -653,12 +680,12 @@ fn doc(k: usize, src: Source, ctx: &mut Ctx, toc: &mut Vec<TocEntry>) -> Doc {
     Doc { file: src.file, title: src.title.to_string(), anchor, blocks, used: std::mem::take(&mut ctx.used) }
 }
 
-pub(crate) fn build(sources: Vec<Source>, style: &Style, res: &Resources, warn: &mut Vec<RenderWarning>) -> Project {
+pub(crate) fn build(sources: Vec<Source>, style: &Style, res: &Resources, math: &Math, warn: &mut Vec<RenderWarning>) -> Project {
     let mut project = Project::default();
     let mut last_note = 0;
     for (k, src) in sources.into_iter().enumerate() {
         let file = res.files.local_path(src.file).to_string_lossy().into_owned();
-        let mut ctx = Ctx { style, file, notes: Notes { local: HashMap::new(), last: last_note }, used: BTreeSet::new(), warn: &mut *warn };
+        let mut ctx = Ctx { style, file, notes: Notes { local: HashMap::new(), last: last_note }, used: BTreeSet::new(), warn: &mut *warn, math };
         let d = doc(k + 1, src, &mut ctx, &mut project.toc);
         last_note = ctx.notes.last;
         project.docs.push(d);
@@ -669,11 +696,11 @@ pub(crate) fn build(sources: Vec<Source>, style: &Style, res: &Resources, warn: 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::config::DocStyle;
+    use crate::config::{DocStyle, Language};
     use crate::project::Project as Proj;
 
     pub(crate) fn project_of(src: &str) -> (Proj, Project, Vec<RenderWarning>) {
-        project_styled(src, Style { non_russian: None, ..Style::of(DocStyle::Gost7_32) })
+        project_styled(src, Style { non_russian: None, language: Language::Russian, ..Style::of(DocStyle::Gost7_32) })
     }
 
     fn project_styled(src: &str, style: Style) -> (Proj, Project, Vec<RenderWarning>) {
@@ -682,7 +709,7 @@ pub(crate) mod tests {
         let res = &p.resources;
         let rush = Rush::new(res.files.data(Id::new(0)), res);
         let mut warn = Vec::new();
-        let project = build(vec![Source { file: Id::new(0), title: "Документ", rush }], &style, res, &mut warn);
+        let project = build(vec![Source { file: Id::new(0), title: "Документ", rush }], &style, res, &Math::new(), &mut warn);
         (p, project, warn)
     }
 
@@ -703,6 +730,10 @@ pub(crate) mod tests {
         let (_, p, _) = project_of("\\\"\nтекст\n\\\"");
         let Block::Para { kind: ParaKind::Comment, runs } = &p.docs[0].blocks[0] else { panic!() };
         assert_eq!(plain(runs), "Комментарий: текст");
+        let style = Style { language: Language::English, ..Style::of(DocStyle::Gost7_32) };
+        let (_, p, _) = project_styled("\\\"\ntext\n\\\"", style);
+        let Block::Para { kind: ParaKind::Comment, runs } = &p.docs[0].blocks[0] else { panic!() };
+        assert_eq!(plain(runs), "Comment: text");
     }
 
     #[test]
@@ -727,8 +758,17 @@ pub(crate) mod tests {
         assert!(p.docs[0].used.contains(&Feature::MergedCells));
     }
 
+    #[test]
+    fn english_captions() {
+        let style = Style { non_russian: None, language: Language::English, ..Style::of(DocStyle::Gost7_32) };
+        let (_, p, _) = project_styled("\\№ Т\n/ a / b /\n\\№-\n/ 1 / 2 /\n\\№", style);
+        let Block::Table { caption, cont, .. } = &p.docs[0].blocks[0] else { panic!() };
+        assert_eq!(caption.label, "Table\u{a0}1\u{a0}—\u{a0}");
+        assert_eq!(cont, "Continuation of table 1");
+    }
+
     fn gost_of(src: &str) -> Project {
-        project_styled(src, Style::of(DocStyle::Gost7_32)).1
+        project_styled(src, Style { language: Language::Russian, ..Style::of(DocStyle::Gost7_32) }).1
     }
 
     fn font_of<'r>(runs: &'r [Run], text: &str) -> &'r Font {
