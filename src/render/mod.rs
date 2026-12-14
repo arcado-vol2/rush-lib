@@ -22,14 +22,25 @@ pub(crate) const FONTS_DIR: &str = "fonts";
 /// Font file of `mathjax_lib::STIX_TWO_MATH`, the font formulas are measured with (see `ir::Math`).
 const MATH_FONT: (&str, &[u8]) = ("STIXTwoMath-Regular.woff2", include_bytes!("../templates/fonts/STIXTwoMath-Regular.woff2"));
 
+#[derive(Debug, thiserror::Error)]
+pub enum RenderError {
+    #[error("fmt error: {0}")]
+    FMT(#[from] fmt::Error),
+
+    #[error("zip error: {0}")]
+    ZIP(#[from] zip::result::ZipError),
+}
+
+
+
 pub(crate) trait Semantic {
     fn out(&self) -> DocOut;
     fn supports(&self, feature: Feature) -> bool;
     fn ext(&self) -> &'static str;
     fn assets(&self, style: &Style) -> Vec<OutFile>;
-    fn page(&self, doc: &ir::Doc, ctx: &semantic::PageCtx) -> Result<String, fmt::Error>;
+    fn page(&self, doc: &ir::Doc, ctx: &semantic::PageCtx) -> Result<Vec<u8>, RenderError>;
     /// The whole project as one file
-    fn joined(&self, project: &ir::Project, ctx: &semantic::PageCtx) -> Result<String, fmt::Error>;
+    fn joined(&self, project: &ir::Project, ctx: &semantic::PageCtx) -> Result<Vec<u8>, RenderError>;
 }
 
 pub(crate) trait Fixed {
@@ -49,6 +60,7 @@ impl Backend {
             DocOut::Html if config.single => Backend::Fixed(&fixed::html_paged::HtmlPaged),
             DocOut::Html => Backend::Semantic(&semantic::html::Html),
             DocOut::Markdown => Backend::Semantic(&semantic::markdown::Markdown),
+            // DocOut::Docx => Backend::Semantic(&semantic::docx::Docx),
             _ => unimplemented!("not yet"),
         }
     }
@@ -146,8 +158,8 @@ fn theme(config: &Config, style: &Style, backend: &Backend, warn: &mut Vec<Rende
     };
     match (config.theme, backend) {
         (Theme::Light, _) => Theme::Light,
-        (Theme::Auto, Backend::Semantic(_)) if config.out == DocOut::Markdown || style.dark.is_none() => Theme::Light,
-        (Theme::Dark, _) if config.out == DocOut::Markdown => unsupported(Origin::Backend(config.out), warn),
+        (Theme::Auto, Backend::Semantic(_)) if (config.out == DocOut::Markdown  || config.out == DocOut::Docx ) || style.dark.is_none() => Theme::Light,
+        (Theme::Dark, _) if config.out == DocOut::Markdown || config.out == DocOut::Docx => unsupported(Origin::Backend(config.out), warn),
         (Theme::Dark, _) if style.dark.is_none() => unsupported(Origin::Style(style.name), warn),
         (Theme::Auto, Backend::Fixed(_)) if style.dark.is_none() => Theme::Light,
         (Theme::Auto, Backend::Fixed(b)) => unsupported(Origin::Backend(b.out()), warn),
@@ -161,10 +173,13 @@ fn check_all(ir: &ir::Project, res: &Resources, style: &Style, backend: &Backend
     }
 }
 
-pub(crate) fn build(config: &Config, project: &Project, content: &Content) -> Result<(Vec<OutFile>, Vec<RenderWarning>), fmt::Error> {
+pub(crate) fn build(config: &Config, project: &Project, content: &Content) -> Result<(Vec<OutFile>, Vec<RenderWarning>), RenderError> {
     let mut style = Style::of(config.style);
     if config.out == DocOut::Markdown {
         style.non_russian = None;
+    }
+    if config.no_toc_in_single && config.single{
+        style.toc = None;
     }
     let backend = Backend::of(config);
     let res = &project.resources;
@@ -184,15 +199,15 @@ pub(crate) fn build(config: &Config, project: &Project, content: &Content) -> Re
     match &backend {
         Backend::Semantic(b) if config.single => {
             files.extend(b.assets(&style));
-            let ctx = semantic::PageCtx { res, content, style: &style, theme, scripts };
+            let ctx = semantic::PageCtx { res, content, style: &style, theme, scripts, no_names: config.no_name_as_header };
             let ir = ir::build(content_sources(content, res), &style, res, &math, &mut warn);
             has_formula = ir.docs.iter().any(|d| d.used.contains(&Feature::Formula));
             check_all(&ir, res, &style, &backend, &mut warn);
-            files.push(OutFile { path: format!("index.{}", b.ext()), data: b.joined(&ir, &ctx)?.into_bytes() });
+            files.push(OutFile { path: format!("index.{}", b.ext()), data: b.joined(&ir, &ctx)?});
         }
         Backend::Semantic(b) => {
             files.extend(b.assets(&style));
-            let ctx = semantic::PageCtx { res, content, style: &style, theme, scripts };
+            let ctx = semantic::PageCtx { res, content, style: &style, theme, scripts, no_names: config.no_name_as_header  };
             for (id, local, text) in res.files.iter() {
                 let stem = local.file_stem().unwrap_or_default().to_string_lossy();
                 let title = content.title_for(id).unwrap_or(&stem);
@@ -201,7 +216,16 @@ pub(crate) fn build(config: &Config, project: &Project, content: &Content) -> Re
                 has_formula |= doc.used.contains(&Feature::Formula);
                 check(&doc.used, &local.to_string_lossy(), &style, &backend, &mut warn);
                 let page = b.page(&doc, &ctx)?;
-                files.push(OutFile { path: out_path(local.with_extension(b.ext()).as_path()), data: page.into_bytes() });
+                files.push(OutFile { path: out_path(local.with_extension(b.ext()).as_path()), data: page});
+                let mut covered = std::collections::HashSet::new();
+
+                for (_, local, pointer) in project.resources.images.iter() {
+                    if covered.insert(*pointer) {
+                        if let Some(img) = project.images.get(*pointer) {
+                            files.push(OutFile { path: out_path(local) , data: img.bytes.clone()});
+                        }   
+                    }
+                }
             }
         }
         Backend::Fixed(b) => {
@@ -213,7 +237,7 @@ pub(crate) fn build(config: &Config, project: &Project, content: &Content) -> Re
             has_formula = ir.docs.iter().any(|d| d.used.contains(&Feature::Formula));
             check_all(&ir, res, &style, &backend, &mut warn);
             let mut w = fixed::flow::Warn { out: &mut warn, backend: b.out() };
-            let layout = fixed::layout(&ir, &style, geometry, res, &mut w);
+            let layout = fixed::layout(&ir, &style, geometry, res, &project.images, &mut w, config.no_name_as_header, config.front_page);
             files.extend(b.paint(&layout, &style));
         }
     }
@@ -261,7 +285,7 @@ mod tests {
 
     fn two_docs() -> (Project, Content) {
         let mut p = Project::new();
-        p.add_image("pic", "img/pic.png", Some((10, 10))).unwrap();
+        p.add_image("pic", Vec::new(), (10, 10), crate::project::ImgExt::Png).unwrap();
         p.add_file("b/one", "b/one.rush", "\\++ Раздел Rust\n\nтекст\\*1\n\n\\**1 сноска\n\n\\,two(ссылка)\n\n\\(pic.png, Схема)\n".into()).unwrap();
         p.add_file("two", "two.rush", "\\++ Второй\n\nещё\\*1\n\n\\**1 другая".into()).unwrap();
         p.add_content("Второй файл".into(), "two".into());

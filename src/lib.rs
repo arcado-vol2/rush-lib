@@ -1,5 +1,3 @@
-use std::fmt;
-
 mod parse;
 mod render;
 mod style;
@@ -14,7 +12,7 @@ pub use project::{Project, ProjectWarning};
 pub use render::{Feature, Origin, RenderWarning, RenderWarningKind};
 pub use parse::common::RefKind;
 
-use crate::content::Content;
+use crate::{content::Content, render::RenderError};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Warning {
@@ -40,7 +38,7 @@ pub struct OutFile {
     pub data: Vec<u8>,
 }
 
-pub fn build(config: &Config, project: &Project) -> Result<(Vec<OutFile>, Vec<Warning>), fmt::Error> {
+pub fn build(config: &Config, project: &Project) -> Result<(Vec<OutFile>, Vec<Warning>), RenderError> {
     let (content, content_warns) = Content::resolve(&project.content, &project.dirs, &project.resources);
     let mut warns: Vec<Warning> = content_warns.into_iter().map(Warning::from).collect();
     if config.single {

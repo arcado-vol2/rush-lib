@@ -13,6 +13,7 @@ pub enum Feature {
     ImageScale,
     Formula,
     Notes,
+    PagingTableHeaders
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +31,6 @@ pub enum RenderWarningKind {
     InvalidUrl(String),
     InvalidFormula(String),
     FileNotInContent(String),
-    ImageSizeUnknown(String),
     BlockTallerThanPage,
     Unsupported(Feature),
     UnsupportedTheme(Theme),

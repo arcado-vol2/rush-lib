@@ -8,7 +8,7 @@ const PATH_SEGMENT: &AsciiSet = &CONTROLS
     .add(b' ').add(b'"').add(b'#').add(b'<').add(b'>').add(b'?').add(b'`')
     .add(b'{').add(b'}').add(b'%').add(b'/').add(b'\\').add(b'[').add(b']').add(b'^').add(b'|');
 
-pub(crate) const IMG_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+pub(crate) const IMG_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp"];
 pub(crate) const FILE_EXTENSIONS: &[&str] = &["rush"];
 
 fn get_path<'a>(file: &'a str, exts: &[&str]) -> &'a str{
@@ -63,7 +63,7 @@ impl<K: ResKind> Default for ResTable<K> {
     fn default() -> Self {
         Self {
             map: HashMap::new(),
-            vec: Vec::new()
+            vec: Vec::new(),
         }
     }
 }
@@ -115,7 +115,7 @@ pub(crate) trait ResKind: Sized {
     fn table(res: &Resources) -> &ResTable<Self>;
 }
 impl ResKind for ImageId {
-    type Data = Option<(u32, u32)>;
+    type Data = usize;
     const EXTENSIONS: &'static [&'static str] = IMG_EXTENSIONS;
     fn table(res: &Resources) -> &ResTable<Self> {
         &res.images

@@ -1,4 +1,5 @@
 use crate::color::Color;
+use crate::config::FrontPage;
 use crate::render::ir;
 use crate::resources::Resources;
 use crate::style::{Align, Font, PageGeometry, Style};
@@ -326,8 +327,8 @@ fn page_of_ids(blocks: &[Block], layout: &[paginate::PageOut], first_num: usize)
     map
 }
 
-pub(crate) fn layout(project: &ir::Project, style: &Style, geometry: PageGeometry, res: &Resources, warn: &mut flow::Warn) -> Layout {
-    let ctx = flow::Ctx::new(style, geometry, res, project);
+pub(crate) fn layout(project: &ir::Project, style: &Style, geometry: PageGeometry, res: &Resources, images: &[crate::project::ImageData], warn: &mut flow::Warn, no_names: bool, front_page: Option<FrontPage>) -> Layout {
+    let ctx = flow::Ctx::new(style, geometry, res, images, project, no_names, front_page);
     let flow = flow::build(project, &ctx, warn);
     let note_h = |g: u16| flow.notes.get(g as usize - 1).map_or(0.0, |n| n.height);
     let room = paginate::Room { height: geometry.text_h() - geometry.slack, note_sep: note_sep(style) };
@@ -338,16 +339,17 @@ pub(crate) fn layout(project: &ir::Project, style: &Style, geometry: PageGeometr
     for i in tall {
         warn.too_tall(flow.blocks[i].file.clone());
     }
+    let front_page_padd = if let Some(_) = front_page { 2 } else { 1 };
     if style.toc.is_some() {
         let draft = toc::blocks(&project.toc, None, &ctx);
         toc_pages = paginate::paginate(&draft, room, &note_h).0.len();
-        let ids = page_of_ids(&flow.blocks, &body, toc_pages + 2);
+        let ids = page_of_ids(&flow.blocks, &body, toc_pages + front_page_padd);
         let toc = toc::blocks(&project.toc, Some(&ids), &ctx);
         let (toc_layout, _) = paginate::paginate(&toc, room, &note_h);
-        toc_out = pages(&toc, &toc_layout, 2, &flow.notes, &ctx);
-    }
+        toc_out = pages(&toc, &toc_layout, front_page_padd, &flow.notes, &ctx);
+    } 
     let mut out = toc_out;
-    out.extend(pages(&flow.blocks, &body, toc_pages + 2, &flow.notes, &ctx));
+    out.extend(pages(&flow.blocks, &body, toc_pages + front_page_padd, &flow.notes, &ctx));
     let title = project.docs.first().map(|d| d.title.clone()).unwrap_or_default();
     Layout { geometry, title, pages: out }
 }

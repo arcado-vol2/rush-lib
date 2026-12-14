@@ -2,7 +2,7 @@ use super::PageCtx;
 use crate::config::DocOut;
 use crate::render::ir::{self, Block, Caption, Cell, Link, ParaKind, Run, RunText};
 use crate::render::warning::Feature;
-use crate::render::Semantic;
+use crate::render::{RenderError, Semantic};
 use crate::resources::{FileId, Id};
 use crate::style::{Align, Style};
 use crate::OutFile;
@@ -444,7 +444,7 @@ impl Semantic for Markdown {
     fn supports(&self, feature: Feature) -> bool {
         match feature {
             Feature::Strike | Feature::Formula | Feature::Notes => true,
-            Feature::Paging | Feature::Color | Feature::Underline | Feature::MergedCells | Feature::ImageScale | Feature::ColumnWidths => false,
+            Feature::Paging | Feature::PagingTableHeaders | Feature::Color | Feature::Underline | Feature::MergedCells | Feature::ImageScale | Feature::ColumnWidths => false,
         }
     }
 
@@ -456,13 +456,13 @@ impl Semantic for Markdown {
         Vec::new()
     }
 
-    fn page(&self, doc: &ir::Doc, ctx: &PageCtx) -> Result<String, fmt::Error> {
+    fn page(&self, doc: &ir::Doc, ctx: &PageCtx) -> Result<Vec<u8>, RenderError> {
         let mut out = String::new();
         write_doc(&mut out, doc, ctx, false)?;
-        Ok(out)
+        Ok(out.into_bytes())
     }
 
-    fn joined(&self, project: &ir::Project, ctx: &PageCtx) -> Result<String, fmt::Error> {
+    fn joined(&self, project: &ir::Project, ctx: &PageCtx) -> Result<Vec<u8>, RenderError> {
         let mut out = String::new();
         for (i, doc) in project.docs.iter().enumerate() {
             if i > 0 {
@@ -470,16 +470,26 @@ impl Semantic for Markdown {
             }
             write_doc(&mut out, doc, ctx, true)?;
         }
-        Ok(out)
+        Ok(out.into_bytes())
     }
 }
 
 fn write_doc(out: &mut String, doc: &ir::Doc, ctx: &PageCtx, joined: bool) -> fmt::Result {
     let w = Writer { ctx, file: doc.file, joined };
-    out.push_str("# ");
-    escape(out, &doc.title);
+    if !ctx.no_names {
+        out.push_str("# ");
+        escape(out, &doc.title);    
+    }
+    let mut first = true; 
     for block in &doc.blocks {
-        out.push_str("\n\n");
+        if first {
+            first = false;
+            if !ctx.no_names {
+                out.push_str("\n\n");    
+            }
+        } else {
+            out.push_str("\n\n");
+        }
         w.block(out, block)?;
     }
     out.push('\n');
@@ -502,8 +512,8 @@ mod tests {
         let (p, project, _) = project_of(src);
         let (content, _) = Content::resolve(&p.content, &p.dirs, &p.resources);
         let style = Style::of(style);
-        let ctx = PageCtx { res: &p.resources, content: &content, style: &style, theme: crate::config::Theme::Light, scripts: true };
-        let page = Markdown.page(&project.docs[0], &ctx).unwrap();
+        let ctx = PageCtx { res: &p.resources, content: &content, style: &style, theme: crate::config::Theme::Light, scripts: true , no_names: false};
+        let page = String::from_utf8( Markdown.page(&project.docs[0], &ctx).unwrap()).unwrap();
         page.strip_prefix("# Документ\n\n").unwrap().trim_end().to_string()
     }
 

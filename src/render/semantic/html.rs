@@ -4,7 +4,7 @@ use crate::config::{DocOut, Theme};
 use crate::content::Content;
 use crate::render::ir::{self, Block, Caption, Cell, Link, ParaKind, Run, RunText};
 use crate::render::warning::Feature;
-use crate::render::{css_fonts, escape, Semantic};
+use crate::render::{RenderError, css_fonts, escape, Semantic};
 use crate::resources::{FileId, Id, Resources};
 use crate::style::{Align, CodeSyntaxHighlight, CodeSyntaxHighlightEl, DirCase, FORMULA_BAR, Role, Style};
 use crate::OutFile;
@@ -203,14 +203,13 @@ fn list_indent(style: &Style) -> String {
 }
 
 fn title_bar_css(out: &mut String, style: &Style) {
-    let role = &style.doc_title;
-    let size = style.title_bar.size.unwrap_or(role.size);
+    let size = style.title_bar.size.unwrap_or(style.doc_title.size);
     let _ = writeln!(out, ":root {{ --title-h: {}pt; }}", (size * 1.5).max(36.0));
     let _ = writeln!(out, "header.title > .name {{ font-size: {size}pt; font-weight: {}; font-style: {}; text-transform: {}; text-align: {}; }}",
-        if role.font.bold { "bold" } else { "normal" },
-        if role.font.italic { "italic" } else { "normal" },
-        if role.upper { "uppercase" } else { "none" },
-        align_name(role.align));
+        if style.doc_title.font.bold { "bold" } else { "normal" },
+        if style.doc_title.font.italic { "italic" } else { "normal" },
+        if style.doc_title.upper { "uppercase" } else { "none" },
+        align_name(style.doc_title.align));
 }
 
 fn chrome_css(out: &mut String, style: &Style) {
@@ -730,7 +729,7 @@ impl Semantic for Html {
         vec![OutFile { path: CSS_NAME.to_string(), data: css(style).into_bytes() }]
     }
 
-    fn page(&self, doc: &ir::Doc, ctx: &PageCtx) -> Result<String, fmt::Error> {
+    fn page(&self, doc: &ir::Doc, ctx: &PageCtx) -> Result<Vec<u8>, RenderError> {
         let (res, style) = (ctx.res, ctx.style);
         let file = doc.file;
         let w = Writer { ctx, file };
@@ -794,10 +793,10 @@ impl Semantic for Html {
             w.page_toc(&mut out, doc)?;
         }
         out.write_str("\n</body>\n\n</html>")?;
-        Ok(out)
+        Ok(out.into_bytes())
     }
 
-    fn joined(&self, _project: &ir::Project, _ctx: &PageCtx) -> Result<String, fmt::Error> {
+    fn joined(&self, _project: &ir::Project, _ctx: &PageCtx) -> Result<Vec<u8>, RenderError> {
         unreachable!("html with single trying to build page-by-page output")
     }
 }

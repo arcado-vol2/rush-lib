@@ -1,9 +1,10 @@
 use super::inline::{Inline, Layout};
 use super::metrics::Metrics;
 use super::{shifted, Block, Item, Kind, LineBox, Piece, PlacedRun};
-use crate::config::DocOut;
+use crate::config::{DocOut, FrontPage};
 use crate::render::ir::{self, Anchor, Caption, Cell, Link, ParaKind, Run, RunText};
 use crate::render::warning::{Origin, RenderWarning, RenderWarningKind};
+use crate::project::ImageData;
 use crate::resources::Resources;
 use crate::style::{Align, Grid, PageGeometry, Role, Style, FORMULA_BAR};
 use std::collections::HashMap;
@@ -28,14 +29,17 @@ pub(crate) struct Ctx<'c> {
     pub(crate) geometry: PageGeometry,
     pub(crate) metrics: Metrics,
     pub(crate) res: &'c Resources,
+    pub(crate) images: &'c [ImageData],
     docs: HashMap<usize, usize>,
     pub(crate) w: f32,
+    pub(crate) no_names: bool, 
+    pub(crate) front_page: Option<FrontPage> // todo: change to the fixed IR front page representation
 }
 
 impl<'c> Ctx<'c> {
-    pub(crate) fn new(style: &'c Style, geometry: PageGeometry, res: &'c Resources, project: &ir::Project) -> Self {
+    pub(crate) fn new(style: &'c Style, geometry: PageGeometry, res: &'c Resources, images: &'c [ImageData], project: &ir::Project, no_names: bool, front_page: Option<FrontPage>) -> Self {
         let docs = project.docs.iter().enumerate().map(|(k, d)| (d.file.idx, k + 1)).collect();
-        Self { style, geometry, metrics: Metrics::new(&style.fonts), res, docs, w: geometry.text_w() }
+        Self { style, geometry, metrics: Metrics::new(&style.fonts), res, images, docs, w: geometry.text_w(), no_names, front_page }
     }
 
     pub(crate) fn width(&self, role: &Role) -> f32 {
@@ -337,14 +341,15 @@ impl Flow {
     fn doc(&mut self, doc: &ir::Doc, ctx: &Ctx, warn: &mut Warn) {
         let st = ctx.style;
         let file = &ctx.res.files.local_path(doc.file).to_string_lossy().into_owned();
-        let mut il = ctx.inline(&st.doc_title);
-        il.runs(&ir::styled_runs(&doc.title, st), &mut |_| None);
-        let mut lines = il.lines(Layout::of(&st.doc_title, ctx.width(&st.doc_title)));
-        if lines.is_empty() {
-            lines.push(LineBox::empty(st.doc_title.lh, st.doc_title.size));
+        if !ctx.no_names {
+            let mut il = ctx.inline(&st.doc_title);
+            il.runs(&ir::styled_runs(&doc.title, st), &mut |_| None);
+            let mut lines = il.lines(Layout::of(&st.doc_title, ctx.width(&st.doc_title)));
+            if lines.is_empty() {
+                lines.push(LineBox::empty(st.doc_title.lh, st.doc_title.size));
+            }
+            self.push(Block { pieces: pieces(lines), id: Some(doc.anchor.id()), ..spaced(&st.doc_title, Kind::Text) }, file);
         }
-        self.push(Block { pieces: pieces(lines), id: Some(doc.anchor.id()), ..spaced(&st.doc_title, Kind::Text) }, file);
-
         for block in &doc.blocks {
             match block {
                 ir::Block::Para { kind, runs } => {
@@ -422,15 +427,12 @@ impl Flow {
         let mut items = Vec::new();
         let img_h = match image {
             Some(id) => {
+                let img = &ctx.images[*ctx.res.images.data(id)];
                 let px = st.images.px;
-                let (w, h) = match *ctx.res.images.data(id) {
-                    Some((w, h)) => (w as f32 * px * scale, h as f32 * px * scale),
-                    None => {
-                        let local = ctx.res.images.local_path(id).to_string_lossy().into_owned();
-                        warn.content(file, RenderWarningKind::ImageSizeUnknown(local));
-                        (fw / 2.0, fw * 3.0 / 8.0)
-                    }
-                };
+                let (w, h) = (
+                    img.width as f32 * px * scale,
+                    img.height as f32 * px * scale
+                );
                 let fit = (fw / w.max(1.0)).min(max_h / h.max(1.0)).min(1.0);
                 let (w, h) = (w * fit, h * fit);
                 items.push(Item::Image { x: (fw - w) / 2.0, y: 0.0, w, h, src: ctx.res.root_relative(id) });
@@ -514,11 +516,11 @@ impl Flow {
         });
         let h = match mathml {
             Some(m) => {
-                let mw = m.width * size;
+                let mw = m.size.unwrap().width * size;
                 if mw > w {
                     warn.content(file, RenderWarningKind::TooLongFormula { max: w, received: mw });
                 }
-                let (asc, desc) = (m.height * size, m.depth * size);
+                let (asc, desc) = (m.size.unwrap().height * size, m.size.unwrap().depth * size);
                 let num_base = num.as_ref().map_or(0.0, |n| ctx.metrics.baseline(st.body.font, n.size, n.lh));
                 let base = asc.max(num_base);
                 items.push(Item::Math { x: 0.0, y: name_h + base - asc, w, h: asc + desc, size, mathml: m.data.clone() });
@@ -722,7 +724,7 @@ mod tests {
         let mut style = Style::of(crate::config::DocStyle::Gost7_32);
         style.set_language(crate::config::Language::Russian);
         tune(&mut style);
-        let ctx = Ctx::new(&style, style.page.unwrap(), res, &project);
+        let ctx = Ctx::new(&style, style.page.unwrap(), res, &proj.images, &project, false, Some(FrontPage));
         let mut warn = Warn { out: &mut out, backend: DocOut::Html };
         let flow = build(&project, &ctx, &mut warn);
         (flow, out)
@@ -939,7 +941,7 @@ mod tests {
         style.toc = None;
         let x_of = |style: &Style, out: &mut Vec<RenderWarning>| {
             let mut warn = Warn { out, backend: DocOut::Html };
-            let lay = super::super::layout(&project, style, style.page.unwrap(), &proj.resources, &mut warn);
+            let lay = super::super::layout(&project, style, style.page.unwrap(), &proj.resources, &proj.images, &mut warn, false, Some(FrontPage));
             let g = style.page.unwrap();
             lay.pages[0].items.iter().rev().find_map(|i| match i {
                 Item::Line { line, .. } => Some((line.x, line.natural, g.text_w())),

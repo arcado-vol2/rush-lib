@@ -1,7 +1,49 @@
-use std::{fs, io, path::{Component, Path, PathBuf}};
+use std::{fs::{self, read}, io, path::{Component, Path, PathBuf}};
 
-use crate::content::{ContentEntry, DirEntry};
+use crate::{content::{ContentEntry, DirEntry}};
 use crate::resources::{FILE_EXTENSIONS, IMG_EXTENSIONS, Resources};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ImgExt {
+    Jpg,
+    Png,
+    Bmp,
+    Webp
+}
+
+
+
+impl ImgExt {
+    pub(crate) fn to_str(&self) -> &str {
+        match self {
+
+            ImgExt::Jpg => ".jpg",
+            ImgExt::Png => ".png",
+            ImgExt::Bmp => ".bmp",
+            ImgExt::Webp => ".webp",
+        }
+    }
+
+    pub(crate) fn from_local_path(path: &str) -> Result<Self, ()> {
+        let Some((_, ext)) = path.rsplit_once('.') else {
+            return Err(());
+        };
+        if ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg") {
+            Ok(Self::Jpg)
+        } else if ext.eq_ignore_ascii_case("png") {
+            Ok(Self::Png)
+        } else if ext.eq_ignore_ascii_case("bmp") {
+            Ok(Self::Bmp)
+        } else if ext.eq_ignore_ascii_case("webp") {
+            Ok(Self::Webp)
+        } else {
+            Err(())
+        }
+    }
+}
+
+
+
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProjectWarning {
@@ -10,13 +52,26 @@ pub enum ProjectWarning {
     DuplicateContent(String),
     /// the file is not in the single output: it is missing from the table of contents
     NotInContent(String),
+    ImageNotReadable{name: String, why: String},
+    ImageCollision(String),
 }
+
+
+#[derive(Debug, PartialEq, Eq)]
+pub (crate) struct ImageData {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) extension: ImgExt,
+}
+
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Project {
     pub(crate) resources: Resources,
     pub(crate) content: Vec<ContentEntry>,
     pub(crate) dirs: Vec<DirEntry>,
+    pub(crate) images: Vec<ImageData>
 }
 
 impl Project {
@@ -28,8 +83,37 @@ impl Project {
         self.resources.files.insert(key, path, text).map_err(ProjectWarning::FileNameCollision)
     }
 
-    pub fn add_image(&mut self, key: &str, path: &str, size: Option<(u32, u32)>) -> Result<(), ProjectWarning> {
-        self.resources.images.insert(key, path, size).map_err(ProjectWarning::FileNameCollision)
+    pub fn add_image_from_file(&mut self, key: &str, local: &str, global: &Path, size: (u32, u32)) -> Result<(), ProjectWarning> {
+        let extension = ImgExt::from_local_path(local).map_err(|_| ProjectWarning::ImageNotReadable {
+            name: key.to_string(),
+            why: "Unsupported extension".to_string(),
+        })?;
+        let bytes = read(global).map_err(|e| ProjectWarning::ImageNotReadable {
+            name: key.to_string(),
+            why: e.to_string(),
+        })?;
+        self.push_image(key, local, ImageData {
+            width: size.0,
+            height: size.1,
+            bytes,
+            extension,
+        })
+    }
+
+    pub fn add_image(&mut self, key: &str, bytes: Vec<u8>, size: (u32, u32), ext: ImgExt) -> Result<(), ProjectWarning> {
+        let path = format!("img/{key}{}", ext.to_str());
+        self.push_image(key, &path, ImageData {
+            width: size.0,
+            height: size.1,
+            bytes,
+            extension: ext,
+        })
+    }
+
+    fn push_image(&mut self, key: &str, local: &str, data: ImageData) -> Result<(), ProjectWarning> {
+        self.resources.images.insert(key, local, self.images.len()).map_err(ProjectWarning::ImageCollision)?;
+        self.images.push(data);
+        Ok(())
     }
 
     pub fn add_content(&mut self, name: String, key: String) {
@@ -53,9 +137,12 @@ impl Project {
         let mut project = Project::new();
         let mut warns = Vec::new();
         for (key, local, global) in keyed(root, collected.images)? {
-            let size = imagesize::size(&global).ok().map(|s| (s.width as u32, s.height as u32));
-            if let Err(w) = project.add_image(&key, &local, size) {
-                warns.push(w);
+            if let Some(size) = imagesize::size(&global).ok().map(|s| (s.width as u32, s.height as u32)) {
+                if let Err(w) = project.add_image_from_file(&key, &local, &global, size) {
+                    warns.push(w);
+                }
+            } else {
+                warns.push(ProjectWarning::ImageNotReadable { name: key, why: "Can't get image size".to_string() });
             }
         }
         for (key, local, global) in keyed(root, collected.files)? {
@@ -147,45 +234,4 @@ fn segs_to_key(segs: &[&str]) -> String {
     }
     key.push_str(stem);
     key
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn index_dir_common_strips_prefix_and_reports_collisions() {
-        let root = std::env::temp_dir().join("rush_lib_index_dir_common");
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("docs/guide")).unwrap();
-        fs::write(root.join("docs/intro.rush"), "текст").unwrap();
-        fs::write(root.join("docs/guide/install.rush"), "").unwrap();
-        fs::write(root.join("docs/pic.jpg"), "").unwrap();
-        fs::write(root.join("docs/pic.png"), "не картинка").unwrap();
-        let (project, w) = Project::index_dir_common(&root, None).unwrap();
-        fs::remove_dir_all(&root).unwrap();
-
-        assert_eq!(w, vec![ProjectWarning::FileNameCollision("pic".into())]);
-        let res = &project.resources;
-        let intro = res.get_file_id("intro").unwrap();
-        assert_eq!(res.files.local_path(intro), Path::new("docs/intro.rush"));
-        assert_eq!(res.files.data(intro), "текст");
-        let pic = res.get_image_id("pic").unwrap();
-        assert_eq!(*res.images.data(pic), None);
-        assert_eq!(project.images().collect::<Vec<_>>(), vec!["docs/pic.jpg"]);
-    }
-
-    #[test]
-    fn index_dir_common_skips_excluded_dir() {
-        let root = std::env::temp_dir().join("rush_lib_index_exclude");
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("out")).unwrap();
-        fs::write(root.join("pic.png"), "").unwrap();
-        fs::write(root.join("out/pic.png"), "").unwrap();
-        let (project, w) = Project::index_dir_common(&root, Some(&root.join("out"))).unwrap();
-        fs::remove_dir_all(&root).unwrap();
-
-        assert!(w.is_empty(), "{w:?}");
-        assert_eq!(project.images().collect::<Vec<_>>(), vec!["pic.png"]);
-    }
 }

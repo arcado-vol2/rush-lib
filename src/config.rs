@@ -133,5 +133,14 @@ pub struct Config {
     pub single: bool,
     pub no_js: bool,
     pub theme: Theme,
-    pub languge: Language
+    pub languge: Language,
+
+    pub front_page: Option<FrontPage>,
+
+    pub no_toc_in_single: bool,
+    pub no_name_as_header: bool
 }
+
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct FrontPage;
